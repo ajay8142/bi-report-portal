@@ -162,6 +162,8 @@
   "empty_no_reports_found_in_module": "በዚህ ሞጁል ውስጥ ምንም ሪፖርቶች አልተገኙም",
   "toast_load_modules_failed": "ሞጁሎችን መጫን አልተሳካም",
   "no_modules_found_period": "ምንም ሞጁሎች አልተገኙም።",
+  "error_bip_slow_retry": "BI Publisher አሁን ምላሽ በመስጠት ዘግይቷል። እባክዎ እንደገና ይሞክሩ።",
+  "btn_retry": "እንደገና ሞክር",
 
   "heading_generate_report": "ሪፖርት ይፍጠሩ",
   "empty_no_modules_assigned": "ምንም ሞጁሎች ለእርስዎ አልተመደቡም።",

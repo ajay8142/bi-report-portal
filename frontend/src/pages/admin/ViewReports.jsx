@@ -11,26 +11,35 @@ export default function ViewReports() {
   const [reports,      setReports]      = useState([]);
   const [activeModule, setActiveModule] = useState(null);
   const [loading,      setLoading]      = useState(true);
+  const [loadError,    setLoadError]    = useState(null); // null | 'modules' | 'reports'
+
+  const loadModules = () => {
+    setActiveModule(null); setReports([]); setLoading(true); setLoadError(null);
+    api.get('/admin/modules')
+      .then(res => setModules(res.data.data))
+      .catch(() => { toast.error(t('toast_load_modules_failed')); setLoadError('modules'); })
+      .finally(() => setLoading(false));
+  };
 
   useEffect(() => {
     if (!engine) return;
-    Promise.resolve()
-      .then(() => { setActiveModule(null); setReports([]); setLoading(true); })
-      .then(() => api.get('/admin/modules'))
-      .then(res => setModules(res.data.data))
-      .catch(() => toast.error(t('toast_load_modules_failed')))
-      .finally(() => setLoading(false));
+    loadModules();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run on edition switch
   }, [engine]);
 
   const loadReports = async (mod) => {
     setLoading(true);
     setActiveModule(mod);
+    setLoadError(null);
     try {
       const res = await api.get('/admin/modules/reports', { params: { path: mod.absolutePath } });
       setReports(res.data.data);
-    } catch { toast.error(t('toast_load_reports_failed')); }
-    finally  { setLoading(false); }
+    } catch {
+      toast.error(t('toast_load_reports_failed'));
+      setLoadError('reports');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -51,6 +60,19 @@ export default function ViewReports() {
       )}
 
       {loading && <p style={s.loading}>{t('loading')}</p>}
+
+      {!loading && loadError && (
+        <div style={s.emptyState}>
+          <div style={{ fontSize:'48px' }}>⚠️</div>
+          <p>{t('error_bip_slow_retry')}</p>
+          <button
+            style={s.retryBtn}
+            onClick={() => loadError === 'reports' ? loadReports(activeModule) : loadModules()}
+          >
+            {t('btn_retry')}
+          </button>
+        </div>
+      )}
 
       {/* Modules list */}
       {!activeModule && !loading && modules.length > 0 && (
@@ -81,7 +103,7 @@ export default function ViewReports() {
       )}
 
       {/* Reports list */}
-      {activeModule && !loading && (
+      {activeModule && !loading && !loadError && (
         <div style={s.tableWrap}>
           <table style={s.table}>
             <thead>
@@ -105,7 +127,7 @@ export default function ViewReports() {
         </div>
       )}
 
-      {!loading && modules.length === 0 && (
+      {!loading && !loadError && !activeModule && modules.length === 0 && (
         <div style={s.emptyState}>
           <div style={{ fontSize:'48px' }}>📊</div>
           <p>{t('no_modules_found_period')}</p>
@@ -124,6 +146,7 @@ const s = {
   sep:          { margin:'0 6px', color:'#bbb' },
   crumbCurrent: { color:'#333', fontWeight:600 },
   loading:      { color:'#888', padding:'20px 0' },
+  retryBtn:     { marginTop:'12px', padding:'8px 20px', background:'#1976d2', color:'#fff', border:'none', borderRadius:'6px', cursor:'pointer', fontSize:'13px', fontWeight:600 },
   grid:         { display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(200px,1fr))', gap:'16px' },
   card:         { background:'#fff', borderRadius:'10px', padding:'20px', boxShadow:'0 2px 10px rgba(0,0,0,0.08)', cursor:'pointer', textAlign:'center', transition:'transform 0.15s', border:'1px solid #eee' },
   cardIcon:     { fontSize:'32px', marginBottom:'8px' },

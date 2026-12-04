@@ -162,6 +162,8 @@
   "empty_no_reports_found_in_module": "В этом модуле отчёты не найдены",
   "toast_load_modules_failed": "Не удалось загрузить модули",
   "no_modules_found_period": "Модули не найдены.",
+  "error_bip_slow_retry": "BI Publisher сейчас отвечает медленно. Пожалуйста, повторите попытку.",
+  "btn_retry": "Повторить",
 
   "heading_generate_report": "Создать отчёт",
   "empty_no_modules_assigned": "Вам не назначено ни одного модуля.",

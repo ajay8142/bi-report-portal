@@ -33,7 +33,20 @@ function buildEnvelope(operation, bodyXml) {
 </soapenv:Envelope>`;
 }
 
-async function postSoap(endpoint, operation, bodyXml) {
+// The real BI Publisher server (shared production infra, not ours to tune)
+// occasionally leaves one specific SOAP call hanging with no response at all
+// — confirmed live: the exact same operation/credentials/path succeeds in
+// well under 1s when retried moments later, serially or 6-way concurrently,
+// so this isn't a request we're building wrong, nor a Docker/network issue
+// on our side (direct reachability to 10.20.5.16 is instant throughout the
+// same hang). A 60s timeout with no retry meant one such hiccup froze the
+// admin UI on a bare "Loading..." for a full minute before failing outright.
+// Fails faster and gives a stuck call one second chance on a brand-new
+// connection before giving up for real.
+const SOAP_TIMEOUT_MS = 15000;
+const SOAP_MAX_ATTEMPTS = 2;
+
+async function postSoap(endpoint, operation, bodyXml, _attempt = 1) {
   const envelope = buildEnvelope(operation, bodyXml);
   try {
     const response = await axios.post(endpoint, envelope, {
@@ -41,7 +54,7 @@ async function postSoap(endpoint, operation, bodyXml) {
         'Content-Type': 'text/xml;charset=UTF-8',
         'SOAPAction':   `""`,
       },
-      timeout: 60000,
+      timeout: SOAP_TIMEOUT_MS,
     });
     const parsed = await parseStringPromise(response.data, {
       explicitArray: false,
@@ -55,6 +68,15 @@ async function postSoap(endpoint, operation, bodyXml) {
     }
     return parsed?.Envelope?.Body;
   } catch (err) {
+    // No err.response at all (timeout/ECONNRESET/ECONNABORTED/etc) means BIP
+    // never answered this socket — a real SOAP Fault (handled above, or
+    // caught below via err.response) is a completed response and is never
+    // retried here, only a truly stuck connection is.
+    const gotNoResponse = !err.response && !/^BIP SOAP Fault/.test(err.message || '');
+    if (gotNoResponse && _attempt < SOAP_MAX_ATTEMPTS) {
+      console.warn(`BIP SOAP [${operation}] attempt ${_attempt} got no response (${err.code || err.message}) — retrying once on a fresh connection...`);
+      return postSoap(endpoint, operation, bodyXml, _attempt + 1);
+    }
     if (err.response) {
       const bodyText = typeof err.response.data === 'string'
         ? err.response.data
@@ -83,7 +105,7 @@ function xmlEsc(str) {
 //  1.  getFolderContents  (WSDL-2 – CatalogService)
 // ============================================================
 
-async function getFolderContents(folderAbsolutePath) {
+async function getFolderContents(folderAbsolutePath, _flexcubeUserId = null) {
   const bodyXml = `
     <v2:folderAbsolutePath>${xmlEsc(folderAbsolutePath)}</v2:folderAbsolutePath>
     <v2:userID>${xmlEsc(BIP_USER)}</v2:userID>
@@ -100,7 +122,7 @@ async function getFolderContents(folderAbsolutePath) {
   }));
 }
 
-async function getModules(rootPath = '/Generic Reports') {
+async function getModules(rootPath = '/Generic Reports', _flexcubeUserId = null) {
  const folderContents = await getFolderContents(rootPath);
   if (!folderContents) return [];
   const itemsArray = Array.isArray(folderContents) ? folderContents : [folderContents];
@@ -110,7 +132,7 @@ async function getModules(rootPath = '/Generic Reports') {
   });
 }
 
-async function getReportsByModule(moduleAbsolutePath) {
+async function getReportsByModule(moduleAbsolutePath, _flexcubeUserId = null) {
   const items = await getFolderContents(moduleAbsolutePath);
   return items;
 }
@@ -118,11 +140,79 @@ async function getReportsByModule(moduleAbsolutePath) {
 // Reports are stored in the BIP catalog as a folder (e.g. "/Generic Reports/CASA/Dormant Accounts")
 // containing the actual .xdo report object plus its layouts/data model. The .xdo file name doesn't
 // reliably match the folder name, so instead of guessing it, ask BIP what's actually in the folder.
-async function resolveReportObjectPath(reportFolderPath) {
+async function resolveReportObjectPath(reportFolderPath, _flexcubeUserId = null) {
   const items = await getFolderContents(reportFolderPath);
   const match = items.find(i => i.absolutePath.toLowerCase().endsWith('.xdo'));
   if (!match) throw new Error(`No report object (.xdo) found under ${reportFolderPath}`);
   return match.absolutePath;
+}
+
+// Downloads a real catalog object's raw bytes (confirmed live: always a zip
+// archive — "PK\x03\x04" magic bytes — even for a single-file object like a
+// Data Model .xdm, which comes back as _datamodel.xdm + ~metadata.meta +
+// sample.xml all zipped together). Used to fetch a Data Model's own SQL
+// directly from BI Publisher's catalog, so it can be run ourselves (through
+// our own restriction engine) instead of letting BI Publisher execute it —
+// see bipDataModelService.js.
+async function downloadObject(objectAbsolutePath, _flexcubeUserId = null) {
+  const bodyXml = `
+    <v2:reportAbsolutePath>${xmlEsc(objectAbsolutePath)}</v2:reportAbsolutePath>
+    <v2:userID>${xmlEsc(BIP_USER)}</v2:userID>
+    <v2:password>${xmlEsc(BIP_PASS)}</v2:password>`;
+  const body = await postSoap(CATALOG_ENDPOINT, 'downloadObject', bodyXml);
+  const base64Data = body?.downloadObjectResponse?.downloadObjectReturn;
+  if (!base64Data || typeof base64Data !== 'string') {
+    throw new Error(`downloadObject: empty/unexpected response for ${objectAbsolutePath}`);
+  }
+  return Buffer.from(base64Data, 'base64');
+}
+
+// Creates a NEW catalog object — `zippedData` must be the same zip-archive
+// shape downloadObject returns for that object type (e.g. a Data Model
+// upload still needs _datamodel.xdm at the zip root). `objectType` matches
+// the target's own file extension plus a trailing "z" for "zipped" (e.g.
+// "xdmz" for a Data Model, "xdoz" for a report) — confirmed against the
+// real CatalogService WSDL's uploadObject signature
+// (reportObjectAbsolutePathURL, objectType, objectZippedData, userID,
+// password) and its own fault message listing supported types
+// (xdoz/xdmz/xssz/xmaz/xsbz/xdrz). FAILS if an object already exists at
+// that path — see updateObject below for overwriting one in place. Only
+// ever used for our own test/pilot objects under careful, explicit
+// instruction — never the live production catalog.
+async function uploadObject(objectAbsolutePath, objectType, zippedData, _flexcubeUserId = null) {
+  const bodyXml = `
+    <v2:reportObjectAbsolutePathURL>${xmlEsc(objectAbsolutePath)}</v2:reportObjectAbsolutePathURL>
+    <v2:objectType>${xmlEsc(objectType)}</v2:objectType>
+    <v2:objectZippedData>${zippedData.toString('base64')}</v2:objectZippedData>
+    <v2:userID>${xmlEsc(BIP_USER)}</v2:userID>
+    <v2:password>${xmlEsc(BIP_PASS)}</v2:password>`;
+  const body = await postSoap(CATALOG_ENDPOINT, 'uploadObject', bodyXml);
+  const result = body?.uploadObjectResponse?.uploadObjectReturn;
+  if (result !== 'true' && result !== true) {
+    throw new Error(`uploadObject: unexpected response for ${objectAbsolutePath}: ${JSON.stringify(result)}`);
+  }
+  return true;
+}
+
+// Overwrites an EXISTING catalog object in place — `objectData` is the same
+// zip-archive bytes downloadObject would return for this object (no
+// objectType needed; BI Publisher infers it from the path's own extension
+// and the object already there). Confirmed against the real CatalogService
+// WSDL's updateObject signature (objectAbsolutePath, objectData, userID,
+// password). Only ever used for our own test/pilot objects under careful,
+// explicit instruction — never the live production catalog.
+async function updateObject(objectAbsolutePath, objectData, _flexcubeUserId = null) {
+  const bodyXml = `
+    <v2:objectAbsolutePath>${xmlEsc(objectAbsolutePath)}</v2:objectAbsolutePath>
+    <v2:objectData>${objectData.toString('base64')}</v2:objectData>
+    <v2:userID>${xmlEsc(BIP_USER)}</v2:userID>
+    <v2:password>${xmlEsc(BIP_PASS)}</v2:password>`;
+  const body = await postSoap(CATALOG_ENDPOINT, 'updateObject', bodyXml);
+  const result = body?.updateObjectResponse?.updateObjectReturn;
+  if (result !== 'true' && result !== true) {
+    throw new Error(`updateObject: unexpected response for ${objectAbsolutePath}: ${JSON.stringify(result)}`);
+  }
+  return true;
 }
 
 // ============================================================
@@ -130,7 +220,7 @@ async function resolveReportObjectPath(reportFolderPath) {
 // ============================================================
 
 // Pass currentParams to get refreshed LOV options for dependent parameters
-async function getReportParameters(reportAbsolutePath, currentParams = []) {
+async function getReportParameters(reportAbsolutePath, currentParams = [], _flexcubeUserId = null) {
   const paramXml = buildParamXml(currentParams);
   const xmlPayload = `<?xml version="1.0" encoding="UTF-8"?>
 <soapenv:Envelope
@@ -338,10 +428,20 @@ async function runReport({
   templateId   = '',
   locale       = 'en-US',
   timezone     = 'GMT',
+  action,
+  flexcubeUserId = null, // unused here — real BIP's own restriction mechanism is baked into `params` (PM_USER_ID/PM_ROLE_ID), not this
+  // Set only for the curated allow-list of reports wired to our own
+  // restriction engine (see clientController.js + bipDataModelService.js) —
+  // when present, BI Publisher renders the report's template against THIS
+  // data instead of running the Data Model's own SQL at all. Confirmed live
+  // that BI Publisher genuinely skips its own query execution whenever this
+  // is supplied, rather than merely ignoring it.
+  reportRawData = null,
 }) {
   const normalizedFormat = format.toLowerCase();
   const paramXml         = buildParamXml(params);
   const templateXml      = templateId ? `<v2:attributeTemplate>${xmlEsc(templateId)}</v2:attributeTemplate>` : '';
+  const rawDataXml       = reportRawData ? `<v2:reportRawData>${xmlEsc(reportRawData)}</v2:reportRawData>` : '';
 
   const reportRequestXml = `
     <v2:reportRequest>
@@ -354,6 +454,7 @@ async function runReport({
       <v2:flattenXML>false</v2:flattenXML>
       <v2:sizeOfDataChunkDownload>-1</v2:sizeOfDataChunkDownload>
       ${paramXml}
+      ${rawDataXml}
     </v2:reportRequest>
     <v2:userID>${xmlEsc(BIP_USER)}</v2:userID>
     <v2:password>${xmlEsc(BIP_PASS)}</v2:password>`;
@@ -378,7 +479,7 @@ async function runReport({
 //  4.  getReportDefinition  (WSDL-1 – ReportService)
 // ============================================================
 
-async function getReportDefinition(reportAbsolutePath) {
+async function getReportDefinition(reportAbsolutePath, _flexcubeUserId = null) {
   const bodyXml = `
     <v2:reportAbsolutePath>${xmlEsc(reportAbsolutePath)}</v2:reportAbsolutePath>
     <v2:userID>${xmlEsc(BIP_USER)}</v2:userID>
@@ -415,7 +516,7 @@ async function getReportDefinition(reportAbsolutePath) {
 }
 
 module.exports = {
-  getModules, getReportsByModule, getFolderContents, resolveReportObjectPath,
+  getModules, getReportsByModule, getFolderContents, resolveReportObjectPath, downloadObject, uploadObject, updateObject,
   getReportParameters, runReport, getReportDefinition,
   FORMAT_MIME, FORMAT_EXT, SUPPORTED_FORMATS: Object.keys(FORMAT_MIME),
 };

@@ -162,6 +162,8 @@
   "empty_no_reports_found_in_module": "Aucun rapport trouvé dans ce module",
   "toast_load_modules_failed": "Échec du chargement des modules",
   "no_modules_found_period": "Aucun module trouvé.",
+  "error_bip_slow_retry": "BI Publisher répond lentement en ce moment. Veuillez réessayer.",
+  "btn_retry": "Réessayer",
 
   "heading_generate_report": "Générer un rapport",
   "empty_no_modules_assigned": "Aucun module ne vous a été attribué.",
