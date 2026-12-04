@@ -94,7 +94,15 @@ const CORE_BANKING_FILTERS = [
   { test: label => label.includes('BRANCH'), fn: 'PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_BRANCHES' },
   // PRODUCT_CODE is also scoped by the report's PM_MODULE parameter.
   { test: label => label.includes('PRODUCT'), fn: 'PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_PRODUCT_CODE', needsModule: true },
-  { test: label => label.includes('ACCOUNT') && label.includes('CLASS'), fn: 'PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES' },
+  // Matches the account-class CODE parameter only. "Account Class Type"
+  // (PM_AC_CLASS_TYPE — U/Y/S/N = Current/Deposit/Savings/Nostro) is a
+  // category OF account classes, not a class code: intersecting its values with
+  // the allowed class codes (CACCR, SAVST, ...) is always empty, which wiped the
+  // dropdown and made the frontend fall back to a free-text box
+  // (GenerateReport.jsx only renders a menu when lovLabels is non-empty).
+  // Row-level class restriction is still enforced in SQL at run time by
+  // restrictionEngine (ACCOUNT_CLASS dimension), independent of this filter.
+  { test: label => label.includes('ACCOUNT') && label.includes('CLASS') && !label.includes('TYPE'), fn: 'PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES' },
   { test: label => label.includes('GL') && label.includes('CODE'), fn: 'PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_GLS' },
 ];
 

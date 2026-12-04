@@ -1,0 +1,112 @@
+/* =============================================================================
+   Theme tokens
+   -----------------------------------------------------------------------------
+   The active theme is the `data-theme` attribute on <html> ("light" | "dark"),
+   set by ThemeContext (and, before first paint, by the inline script in
+   index.html). Components never hard-code a neutral colour — they read these
+   variables, so switching the attribute re-themes the whole portal.
+
+   The light values are exactly the colours the portal has always used.
+
+   Any element can pin itself to a theme with its own `data-theme` attribute
+   (the login screen does: its translucent white card has to stay light) —
+   variables resolve from the nearest ancestor that sets one.
+   ============================================================================= */
+
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+
+  /* Navbar */
+  --nav-bg: #1E3A5F;
+  --nav-border: #2E4A6F;
+  --nav-ctrl-bg: #264270;          /* selects/inputs sitting on the navbar */
+  --nav-text: #E2E8F0;
+  --nav-muted: #A0AEC0;
+  --nav-muted-2: #718096;
+  --nav-active-text: #FFFFFF;
+  --nav-accent: #63B3ED;           /* active underline + focus ring */
+
+  /* Surfaces */
+  --page-bg: #f0f2f5;
+  --surface: #ffffff;              /* cards, panels, table rows */
+  --surface-alt: #f9fafb;          /* zebra rows, nested panels */
+  --surface-muted: #f5f5f5;        /* neutral buttons */
+  --row-hover: #e3f2fd;
+
+  /* Text */
+  --heading: #1E3A5F;
+  --text-body: #333333;
+  --text-2: #555555;
+  --text-3: #666666;
+  --text-muted: #888888;
+  --text-faint: #aaaaaa;
+  --text-sep: #bbbbbb;
+  --link: #1976d2;
+
+  /* Lines + form controls */
+  --border: #dddddd;
+  --border-strong: #cccccc;
+  --border-soft: #eeeeee;
+  --input-bg: Field;               /* system colours: identical to the browser default */
+  --input-text: FieldText;
+
+  /* index.css variables (Vite template leftovers still referenced there) */
+  --bg: var(--page-bg);
+  --text: var(--text-3);
+  --text-h: var(--heading);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --nav-bg: #0F2439;
+  --nav-border: #1B3A57;
+  --nav-ctrl-bg: #16324F;
+  --nav-text: #E2E8F0;
+  --nav-muted: #A0AEC0;
+  --nav-muted-2: #718096;
+  --nav-active-text: #FFFFFF;
+  --nav-accent: #63B3ED;
+
+  --page-bg: #0B1623;
+  --surface: #13263B;
+  --surface-alt: #172D45;
+  --surface-muted: #1E3650;
+  --row-hover: #1D3D5F;
+
+  --heading: #E2E8F0;
+  --text-body: #E2E8F0;
+  --text-2: #CBD5E0;
+  --text-3: #A0AEC0;
+  --text-muted: #A0AEC0;
+  --text-faint: #8A9BB0;
+  --text-sep: #4A5568;
+  --link: #63B3ED;
+
+  --border: #2D4560;
+  --border-strong: #3A5675;
+  --border-soft: #243B54;
+  --input-bg: #0F1E30;
+  --input-text: #E2E8F0;
+}
+
+html,
+body {
+  background: var(--page-bg);
+  color: var(--text-body);
+}
+
+/* Text-like controls follow the theme. Checkboxes/radios/buttons keep their
+   native look (colour-scheme already adapts them). */
+input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']):not([type='button']):not([type='submit']):not([type='reset']),
+select,
+textarea {
+  background-color: var(--input-bg);
+  color: var(--input-text);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-faint);
+}

@@ -81,12 +81,12 @@ export default function ReportLogs() {
                     key={c.USER_ID}
                     style={{ ...(i % 2 === 0 ? s.rowEven : s.rowOdd), cursor: 'pointer' }}
                     onClick={() => selectClient(c)}
-                    onMouseEnter={e => e.currentTarget.style.background = '#e3f2fd'}
-                    onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? '#fff' : '#f9fafb'}
+                    onMouseEnter={e => e.currentTarget.style.background = 'var(--row-hover)'}
+                    onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? 'var(--surface)' : 'var(--surface-alt)'}
                   >
                     <td style={{ ...s.td, ...s.tdNum }}>{i + 1}</td>
                     <td style={s.td}>👤 {c.NAME}</td>
-                    <td style={{ ...s.td, color: '#888' }}>{c.EMAIL}</td>
+                    <td style={{ ...s.td, color: 'var(--text-muted)' }}>{c.EMAIL}</td>
                   </tr>
                 ))}
               </tbody>
@@ -167,26 +167,26 @@ const FORMAT_COLORS = {
 
 const s = {
   page:         { padding: '32px' },
-  heading:      { fontSize: '22px', fontWeight: 700, color: '#1a1a2e', marginBottom: '8px' },
-  sub:          { color: '#666', marginBottom: '20px' },
+  heading:      { fontSize: '22px', fontWeight: 700, color: 'var(--heading)', marginBottom: '8px' },
+  sub:          { color: 'var(--text-3)', marginBottom: '20px' },
   clientHeader: { display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '16px', flexWrap: 'wrap' },
-  backBtn:      { padding: '8px 16px', background: '#f5f5f5', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 600 },
-  clientInfo:   { flex: 1, color: '#333', fontSize: '14px' },
+  backBtn:      { padding: '8px 16px', background: 'var(--surface-muted)', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 600 },
+  clientInfo:   { flex: 1, color: 'var(--text-body)', fontSize: '14px' },
   toolbar:      { display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '16px' },
-  search:       { flex: 1, maxWidth: '340px', padding: '8px 14px', border: '1px solid #ddd', borderRadius: '8px', fontSize: '14px', outline: 'none' },
-  count:        { fontSize: '13px', color: '#888' },
-  msg:          { color: '#888', fontSize: '14px', marginTop: '20px' },
-  tableWrap:    { overflowX: 'auto', background: '#fff', borderRadius: '10px', boxShadow: '0 2px 10px rgba(0,0,0,0.08)' },
-  table:        { width: '100%', borderCollapse: 'collapse', background: '#fff', borderRadius: '10px', overflow: 'hidden' },
+  search:       { flex: 1, maxWidth: '340px', padding: '8px 14px', border: '1px solid var(--border)', borderRadius: '8px', fontSize: '14px', outline: 'none' },
+  count:        { fontSize: '13px', color: 'var(--text-muted)' },
+  msg:          { color: 'var(--text-muted)', fontSize: '14px', marginTop: '20px' },
+  tableWrap:    { overflowX: 'auto', background: 'var(--surface)', borderRadius: '10px', boxShadow: '0 2px 10px rgba(0,0,0,0.08)' },
+  table:        { width: '100%', borderCollapse: 'collapse', background: 'var(--surface)', borderRadius: '10px', overflow: 'hidden' },
   th:           { padding: '12px 16px', background: '#1976d2', color: '#fff', textAlign: 'left', fontSize: '13px', fontWeight: 600 },
   thNum:        { width: '70px', textAlign: 'center' },
-  td:           { padding: '12px 16px', fontSize: '13px', color: '#333', verticalAlign: 'middle', textAlign: 'left' },
-  tdNum:        { width: '70px', textAlign: 'center', color: '#aaa', fontWeight: 600 },
-  tdIp:         { whiteSpace: 'nowrap', color: '#888', fontSize: '12px' },
-  tdDate:       { whiteSpace: 'nowrap', color: '#555' },
-  rowEven:      { background: '#fff' },
-  rowOdd:       { background: '#f9fafb' },
-  empty:        { padding: '24px', textAlign: 'center', color: '#aaa' },
+  td:           { padding: '12px 16px', fontSize: '13px', color: 'var(--text-body)', verticalAlign: 'middle', textAlign: 'left' },
+  tdNum:        { width: '70px', textAlign: 'center', color: 'var(--text-faint)', fontWeight: 600 },
+  tdIp:         { whiteSpace: 'nowrap', color: 'var(--text-muted)', fontSize: '12px' },
+  tdDate:       { whiteSpace: 'nowrap', color: 'var(--text-2)' },
+  rowEven:      { background: 'var(--surface)' },
+  rowOdd:       { background: 'var(--surface-alt)' },
+  empty:        { padding: '24px', textAlign: 'center', color: 'var(--text-faint)' },
   badge:        { display: 'inline-block', padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700 },
   generateBadge:{ background: '#e8f5e9', color: '#2e7d32' },
   printBadge:   { background: '#e3f2fd', color: '#1565c0' },

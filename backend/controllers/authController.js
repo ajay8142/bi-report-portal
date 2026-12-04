@@ -35,6 +35,20 @@ exports.login = async (req, res) => {
   });
 };
 
+// Profile of whoever is logged in — shared by the admin and the user profile
+// pages (the role-specific /client/profile route is CLIENT-only, so an admin
+// would get a 403 there). Same shape as clientController.getProfile.
+exports.getProfile = async (req, res) => {
+  const result = await db.execute(
+    `SELECT USER_ID, NAME, EMAIL, ROLE, CREATED_AT, REPORT_LANGUAGE FROM USERS WHERE USER_ID = :id`,
+    { id: req.user.userId }
+  );
+  if (!result.rows.length)
+    return res.status(404).json({ success: false, message: 'User not found' });
+  const row = result.rows[0];
+  res.json({ success: true, data: { ...row, language: (row.REPORT_LANGUAGE || 'EN').toLowerCase() } });
+};
+
 exports.changePassword = async (req, res) => {
   const { currentPassword, newPassword } = req.body;
   if (!currentPassword || !newPassword)

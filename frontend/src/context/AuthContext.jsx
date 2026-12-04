@@ -1,4 +1,5 @@
 import { createContext, useContext, useState } from 'react';
+import { clearSession } from '../utils/session';
 
 const AuthContext = createContext(null);
 
@@ -24,7 +25,7 @@ export function AuthProvider({ children }) {
   };
 
   const logout = () => {
-    localStorage.clear();
+    clearSession();   // keeps device-level preferences (theme)
     setUser(null);
     window.location.href = '/login';
   };

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { clearSession } from '../utils/session';
 
 const api = axios.create({ baseURL: import.meta.env.VITE_API_BASE_URL });
 
@@ -13,7 +14,7 @@ api.interceptors.response.use(
   (err) => {
     const isLoginRequest = err.config?.url?.includes('/auth/login');
     if (err.response?.status === 401 && !isLoginRequest) {
-      localStorage.clear();
+      clearSession();   // keeps device-level preferences (theme)
       window.location.href = '/login';
     }
     return Promise.reject(err);

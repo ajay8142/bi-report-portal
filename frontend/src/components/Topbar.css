@@ -1,0 +1,109 @@
+/* Shared navbar (admin + user). Colours come from the theme tokens in theme.css:
+     light  bg #1E3A5F      dark  bg #0F2439
+     text #E2E8F0 · muted #A0AEC0 / #718096 · active + brand #FFFFFF
+     active underline + focus ring #63B3ED  (both themes)                      */
+
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  padding: 0 24px;
+  flex-shrink: 0;
+  background: var(--nav-bg);
+  border-bottom: 1px solid var(--nav-border);
+  color: var(--nav-text);
+  font-family: Inter, sans-serif;
+}
+
+.topbar-logo {
+  height: 36px;
+  margin-inline-end: 16px;
+  object-fit: contain;
+}
+
+.topbar-nav {
+  display: flex;
+  align-self: stretch;
+  align-items: stretch;
+  gap: 4px;
+  flex: 1;
+}
+
+.topbar-right {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  gap: 12px;
+  margin-inline-start: auto;
+}
+
+/* Nav items fill the bar's full height so the active underline sits flush on
+   its bottom edge. */
+.topbar-link {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px;
+  color: var(--nav-text);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  box-shadow: inset 0 -3px 0 transparent;
+  transition: color 0.15s, background-color 0.15s, box-shadow 0.15s;
+}
+
+.topbar-link:hover {
+  color: var(--nav-active-text);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.topbar-link.active {
+  color: var(--nav-active-text);
+  font-weight: 600;
+  box-shadow: inset 0 -3px 0 var(--nav-accent);
+}
+
+.topbar-link:focus-visible,
+.topbar-select:focus-visible,
+.topbar-logout:focus-visible {
+  outline: 2px solid var(--nav-accent);
+  outline-offset: -2px;
+}
+
+/* The profile link is secondary navigation, so it reads muted until active. */
+.topbar-profile {
+  color: var(--nav-muted);
+}
+
+.topbar-select {
+  padding: 6px 10px;
+  background: var(--nav-ctrl-bg);
+  color: var(--nav-text);
+  border: 1px solid var(--nav-muted-2);
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.topbar-select option {
+  background: var(--nav-ctrl-bg);
+  color: var(--nav-text);
+}
+
+.topbar-logout {
+  padding: 6px 16px;
+  background: #c62828;
+  color: #fff;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.topbar-logout:hover {
+  background: #b71c1c;
+}

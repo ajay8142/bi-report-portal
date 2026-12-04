@@ -90,8 +90,8 @@ export default function ViewReports() {
                   key={mod.absolutePath}
                   style={{ ...(i % 2 === 0 ? s.rowEven : s.rowOdd), cursor: 'pointer' }}
                   onClick={() => loadReports(mod)}
-                  onMouseEnter={e => e.currentTarget.style.background = '#e3f2fd'}
-                  onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? '#fff' : '#f9fafb'}
+                  onMouseEnter={e => e.currentTarget.style.background = 'var(--row-hover)'}
+                  onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? 'var(--surface)' : 'var(--surface-alt)'}
                 >
                   <td style={{ ...s.td, ...s.tdNum }}>{i + 1}</td>
                   <td style={s.td}>📂 {mod.displayName}</td>
@@ -140,27 +140,27 @@ export default function ViewReports() {
 const s = {
   page:         { padding:'32px' },
   header:       { display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'24px' },
-  heading:      { fontSize:'22px', fontWeight:700, color:'#1a1a2e', margin:0 },
-  breadcrumb:   { marginBottom:'20px', fontSize:'14px', color:'#555' },
-  crumbLink:    { cursor:'pointer', color:'#1976d2', fontWeight:600 },
-  sep:          { margin:'0 6px', color:'#bbb' },
-  crumbCurrent: { color:'#333', fontWeight:600 },
-  loading:      { color:'#888', padding:'20px 0' },
+  heading:      { fontSize:'22px', fontWeight:700, color:'var(--heading)', margin:0 },
+  breadcrumb:   { marginBottom:'20px', fontSize:'14px', color:'var(--text-2)' },
+  crumbLink:    { cursor:'pointer', color:'var(--link)', fontWeight:600 },
+  sep:          { margin:'0 6px', color:'var(--text-sep)' },
+  crumbCurrent: { color:'var(--text-body)', fontWeight:600 },
+  loading:      { color:'var(--text-muted)', padding:'20px 0' },
   retryBtn:     { marginTop:'12px', padding:'8px 20px', background:'#1976d2', color:'#fff', border:'none', borderRadius:'6px', cursor:'pointer', fontSize:'13px', fontWeight:600 },
   grid:         { display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(200px,1fr))', gap:'16px' },
-  card:         { background:'#fff', borderRadius:'10px', padding:'20px', boxShadow:'0 2px 10px rgba(0,0,0,0.08)', cursor:'pointer', textAlign:'center', transition:'transform 0.15s', border:'1px solid #eee' },
+  card:         { background:'var(--surface)', borderRadius:'10px', padding:'20px', boxShadow:'0 2px 10px rgba(0,0,0,0.08)', cursor:'pointer', textAlign:'center', transition:'transform 0.15s', border:'1px solid var(--border-soft)' },
   cardIcon:     { fontSize:'32px', marginBottom:'8px' },
-  cardName:     { fontWeight:700, fontSize:'14px', color:'#1a1a2e', marginBottom:'4px' },
-  cardPath:     { fontSize:'11px', color:'#aaa' },
+  cardName:     { fontWeight:700, fontSize:'14px', color:'var(--heading)', marginBottom:'4px' },
+  cardPath:     { fontSize:'11px', color:'var(--text-faint)' },
   tableWrap:    { overflowX:'auto' },
-  table:        { width:'100%', borderCollapse:'collapse', background:'#fff', borderRadius:'10px', overflow:'hidden', boxShadow:'0 2px 10px rgba(0,0,0,0.08)' },
+  table:        { width:'100%', borderCollapse:'collapse', background:'var(--surface)', borderRadius:'10px', overflow:'hidden', boxShadow:'0 2px 10px rgba(0,0,0,0.08)' },
   th:           { padding:'12px 16px', background:'#1976d2', color:'#fff', textAlign:'left', fontSize:'13px', fontWeight:600 },
   thNum:        { width:'60px', textAlign:'center' },
-  td:           { padding:'12px 16px', fontSize:'13px', color:'#333', verticalAlign:'middle', textAlign:'left' },
-  tdNum:        { width:'60px', textAlign:'center', color:'#aaa', fontWeight:600 },
-  tdPath:       { color:'#888', fontSize:'12px' },
-  rowEven:      { background:'#fff' },
-  rowOdd:       { background:'#f9fafb' },
-  empty:        { padding:'24px', textAlign:'center', color:'#aaa' },
-  emptyState:   { textAlign:'center', padding:'60px 0', color:'#aaa' },
+  td:           { padding:'12px 16px', fontSize:'13px', color:'var(--text-body)', verticalAlign:'middle', textAlign:'left' },
+  tdNum:        { width:'60px', textAlign:'center', color:'var(--text-faint)', fontWeight:600 },
+  tdPath:       { color:'var(--text-muted)', fontSize:'12px' },
+  rowEven:      { background:'var(--surface)' },
+  rowOdd:       { background:'var(--surface-alt)' },
+  empty:        { padding:'24px', textAlign:'center', color:'var(--text-faint)' },
+  emptyState:   { textAlign:'center', padding:'60px 0', color:'var(--text-faint)' },
 };
