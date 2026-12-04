@@ -53,3 +53,29 @@ deploy_production:
       fi
     - docker compose up -d --build
     - docker compose ps
+
+diagnose_portal:
+  stage: deploy
+  tags:
+    - 10-20-5-18
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+      when: manual
+  # Read-only — shows from GitLab's web UI (no SSH needed) whether the latest
+  # deploy is in place and running: the restriction engine in the deployed
+  # files and in the running container, container state, recent backend logs,
+  # and whether JWT_SECRET is set (never prints its value).
+  script:
+    - cd /u01/profinch-report-portal-main
+    - |
+      echo "--- deployed files ---"
+      if grep -q "EVERY query block is restricted" backend/services/restrictionEngine.js; then echo "restrictionEngine.js on disk: NEW engine"; else echo "restrictionEngine.js on disk: OLD or missing"; fi
+      ls -l backend/config/restrictionDimensions.seed.json || true
+    - docker compose ps
+    - |
+      echo "--- backend container ---"
+      docker inspect -f '{{.State.Status}} restarts={{.RestartCount}} exitcode={{.State.ExitCode}} started={{.State.StartedAt}}' bip-backend || true
+      if docker exec bip-backend grep -q "EVERY query block is restricted" /app/services/restrictionEngine.js; then echo "restrictionEngine.js in running container: NEW engine"; else echo "restrictionEngine.js in running container: OLD or missing"; fi
+      docker exec bip-backend sh -c 'if [ -n "$JWT_SECRET" ]; then echo "JWT_SECRET in container: set"; else echo "JWT_SECRET in container: MISSING - logins will fail"; fi' || true
+    - echo "--- backend logs (last 150 lines) ---"
+    - docker compose logs backend --tail 150
