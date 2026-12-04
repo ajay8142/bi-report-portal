@@ -10,7 +10,7 @@ deploy_production:
       when: manual
   script:
     - echo "Syncing latest code to /u01/profinch-report-portal-main"
-    - rsync -a --delete
+    - rsync -a --no-owner --no-group --delete
         --exclude='.git'
         --exclude='backend/.env'
         --exclude='nginx/ssl'
