@@ -52,6 +52,12 @@ deploy_production:
         ./nginx/ssl/generate-self-signed.sh localhost
       fi
     - docker compose up -d --build
+    # nginx (reverse-proxy) resolves backend/frontend addresses only when it
+    # starts (static upstream blocks in nginx/conf.d/upstream.conf). The deploy
+    # recreates those two containers with new internal IPs but leaves the
+    # unchanged reverse-proxy running, which then answers 502 for everything.
+    # Restart it so it picks up the new addresses.
+    - docker compose restart reverse-proxy
     - docker compose ps
 
 diagnose_portal:
