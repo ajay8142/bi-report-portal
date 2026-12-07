@@ -26,6 +26,12 @@ deploy_production:
     # fails with "permission denied". Removing it guarantees a brand-new file
     # owned by gitlab-runner.
     - rm -f backend/.env
+    # Reports are always accessed through ReportingTool's Admin account (user
+    # decision): running a report needs ReportingTool's admin-only raw-definition
+    # / render / restricted-rows endpoints, and only Admin sees every report.
+    # The password defaults to the current Admin password; add a masked CI/CD
+    # variable REPORTING_TOOL_ADMIN_PASSWORD to override it without a code change
+    # (recommended, so the password doesn't have to live in this file).
     - |
       cat > backend/.env <<EOF
       PORT=5000
@@ -40,8 +46,8 @@ deploy_production:
       BIP_PASSWORD=${BIP_PASSWORD}
       REPORT_ENGINE=${REPORT_ENGINE}
       REPORTING_TOOL_BASE_URL=${REPORTING_TOOL_BASE_URL}
-      REPORTING_TOOL_USERNAME=${REPORTING_TOOL_USERNAME}
-      REPORTING_TOOL_PASSWORD=${REPORTING_TOOL_PASSWORD}
+      REPORTING_TOOL_USERNAME=Admin
+      REPORTING_TOOL_PASSWORD=${REPORTING_TOOL_ADMIN_PASSWORD:-Admin123}
       FRONTEND_URL=http://localhost:5173
       EOF
     # Best-effort only (same as reporting-tool's deploy): don't fail the whole
