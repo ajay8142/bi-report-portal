@@ -398,19 +398,18 @@ exports.runReport = async (req, res) => {
       }
     }
 
-    // Automatic restriction for EVERY report now, resolved and applied
-    // entirely locally (restrictionValues.js/restrictionEngine.js — a port
-    // of ReportingTool's restriction_providers.py/sql_restrict.py), for
+    // Automatic restriction for EVERY report, resolved and applied by this
+    // portal itself (restrictionValues.js + restrictionEngine.js), for
     // whichever provider actually serves this report — real BI Publisher or
-    // ReportingTool's own native engine. Neither branch sends this report's
-    // SQL to ReportingTool for execution/restriction any more; ReportingTool
-    // is asked only to download the raw (unrestricted) definition it already
-    // owns, and, for its own native reports, to render the already-
-    // restricted rows we hand back — mirroring the real-BIP reportRawData
-    // trick exactly. Fails CLOSED throughout: no try/catch swallows an error
-    // in this chain, so any failure (no .xdm sibling found, an unsupported
-    // dataset/query shape, an Oracle execution error) propagates as a real
-    // error — never a silent fall-through to an unrestricted run.
+    // ReportingTool's own native engine. ReportingTool is asked only for the
+    // raw (unrestricted) definition it owns and, for its native reports, to
+    // render the already-restricted rows we hand back — mirroring the
+    // real-BIP reportRawData pattern. The engine applies the same rules as
+    // ReportingTool's sql_restrict.py (see restrictionEngine.js header).
+    // Fails CLOSED throughout: no try/catch swallows an error in this chain,
+    // so any failure (no .xdm sibling found, SQL the engine can't safely
+    // restrict, an Oracle error) propagates as a real error — never a silent
+    // fall-through to an unrestricted run.
     let result;
     if (typeof bip.downloadObject === 'function') {
       // Real BI Publisher path.
@@ -421,11 +420,6 @@ exports.runReport = async (req, res) => {
       const datasets = await bipDataModelService.extractDatasets(dataModelPath);
       const flatParams = flattenBipParams(finalParams);
       await resolveAllValueParams(bip, oraclePath, finalParams, flatParams, userName);
-      // See restrictionEngine.js's own header comment for the one known
-      // scope gap (CTE/subquery-nested restriction targets aren't injected,
-      // only the outermost SELECT's WHERE is; and Oracle lexical-
-      // substitution SQL like `&PM_WHERE_CLAUSE` fails to parse and is
-      // refused rather than run unrestricted).
       const rowsByDataset = await restrictionEngine.getRestrictedDatasets(datasets, flatParams, userName);
       const datasetRows = datasets.map(ds => ({ name: ds.name, rows: rowsByDataset[ds.name] || [], groupNode: ds.groupNode }));
       const reportRawData = bipDataModelService.buildDataDsXml(datasetRows);
@@ -449,7 +443,7 @@ exports.runReport = async (req, res) => {
       if (nonSqlQueries.length) {
         throw new Error(
           `Report has ${nonSqlQueries.length} stored-procedure-backed group(s) (${nonSqlQueries.map((q) => q.id).join(', ')}) — `
-          + 'the local restriction engine only supports plain-SQL groups; refusing to run it unrestricted.'
+          + 'row-level restriction only supports plain-SQL groups; refusing to run it unrestricted.'
         );
       }
       const sqlQueries = (rawDef.queries || []).filter((q) => q.sql && q.sql.trim());

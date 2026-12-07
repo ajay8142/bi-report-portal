@@ -26,7 +26,6 @@
     "joi": "^18.2.3",
     "jsonwebtoken": "^9.0.3",
     "morgan": "^1.11.0",
-    "node-sql-parser": "^5.4.0",
     "oracledb": "^7.0.0",
     "xml2js": "^0.6.2"
   },

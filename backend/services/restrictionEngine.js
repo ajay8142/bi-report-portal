@@ -1,70 +1,100 @@
 // ============================================================
 //  restrictionEngine.js
-//  Local port of ReportingTool's sql_restrict.py — injects a row-level
-//  restriction filter into a real report's dataset SQL and executes it
-//  directly against this project's own FLEXCUBE connection (config/db.js),
-//  instead of sending the SQL to ReportingTool for every report run.
+//  The portal's own row-level restriction engine: injects the user's
+//  Branch / Account Class / GL / Product (/ Currency) filters into a real
+//  report's dataset SQL and executes it against this project's own FLEXCUBE
+//  connection (config/db.js) — no report SQL is sent to ReportingTool.
 //
-//  SCOPE: this version does NOT use a SQL parser. node-sql-parser has no
-//  Oracle dialect — it rejects Oracle's `(+)` outer joins outright and, under
-//  its closest ('postgresql') fallback, double-quotes and lowercases
-//  identifiers on a re-render. So the SQL is analysed by a small scope-aware
-//  scanner over a literal/comment-MASKED copy of the ORIGINAL text, and the
-//  extra condition is spliced into that original text — the SELECT/FROM text
-//  is never regenerated.
+//  It MUST give the same result as ReportingTool's sql_restrict.py (+ its
+//  catalog/synonym helpers in report_execution.py), which is where every
+//  restriction rule was built and tested. Same dimension config
+//  (restrictionDimensions.seed.json), same matching rules, same filter text,
+//  injected into the same places:
 //
-//  The scanner finds every ROW-PRODUCING select: the top-level query, each
-//  branch of a UNION / INTERSECT / MINUS, every inline view in a FROM clause
-//  (nested to any depth) and every WITH-clause body — and injects the
-//  restriction into each one's own WHERE. Scalar subqueries in a SELECT list
-//  or WHERE are deliberately left alone: they contribute values, not rows.
-//  Old-style comma joins (incl. `(+)`) and ANSI JOIN ... ON both work.
+//   * EVERY query block is restricted — the main SELECT, sub-queries
+//     (IN / EXISTS / scalar), inline views in FROM, each branch of a
+//     UNION / INTERSECT / MINUS, and CTE bodies — each on its OWN tables.
+//     (sql_restrict.py does this via sqlglot's traverse_scope.)
+//   * An existing WHERE is wrapped in brackets before the filter is ANDed
+//     on, so `a OR b` can never bypass it: WHERE (a OR b) AND (filter).
+//   * Tables are looked up like report_execution.list_columns_for_table /
+//     resolve_synonym_target: own tables/views first, then same-schema or
+//     cross-schema SYNONYMS followed to their real table (FLEXCUBE's
+//     STTMS_* layer). The synonym's target name is what master/exempt
+//     table rules (master_tables) are matched against.
+//   * Matching per dimension: master/exempt tables -> only their identity
+//     column (or none); otherwise every name-listed column, or just the
+//     first by column_priority when single_column_per_table; secondary
+//     tables (customer master for Branch) only when no other table in the
+//     statement carries that dimension; Product/GL: NULL passes.
+//   * CTE names, DUAL, DB-link tables and table functions are not tables.
 //
-//  Fails CLOSED: anything the scanner cannot analyse with confidence
-//  (unbalanced parens, `&NAME` lexical substitution, an unrecognised FROM item
-//  or statement shape) throws — the report is never run unrestricted.
+//  Like the previous version it never regenerates the SQL text (no Oracle
+//  dialect exists for JS SQL parsers, and a regenerate round trip mangles
+//  Oracle identifiers): it masks comments/literals, maps bracket depth,
+//  finds each block's FROM / WHERE at that block's own depth, and splices
+//  the filter text into the ORIGINAL SQL. Oracle-only syntax such as `(+)`
+//  joins, CONNECT BY, analytic functions and quoted identifiers therefore
+//  passes through untouched.
+//
+//  Fails CLOSED: a FROM item it cannot read, or a restriction config with
+//  nothing to resolve, throws — never a silent unrestricted run.
+//
+//  Any change here must be re-verified against sql_restrict.py with the
+//  side-by-side comparison (same report SQL + same user -> same rows, and
+//  the same filters per query across the whole report catalog).
 // ============================================================
 
 const db = require('../config/db');
 
-
-// --- literal/comment masking, so keyword/paren scanning never matches
-// inside a string literal or comment (mirrors sql_guard.mask_literals'
-// purpose on the Python side) ---
-function maskLiterals(sql) {
-  let out = '';
+// ---------- 1. masking: comments, string literals (incl. q'[..]'), quoted identifiers ----------
+// Same length as the input, so every index in the masked text is the same
+// index in the original SQL. Code characters are kept; everything that is
+// not code becomes blanks (quoted identifiers become underscores, so they
+// still read as one identifier token).
+function maskSql(sql) {
+  const out = sql.split('');
+  const n = sql.length;
+  const blank = (a, b, ch) => { for (let k = a; k < b; k++) if (out[k] !== '\n') out[k] = ch; };
+  const isIdentChar = (c) => !!c && /[A-Za-z0-9_$#]/.test(c);
   let i = 0;
-  while (i < sql.length) {
+  while (i < n) {
     const ch = sql[i];
+    const nx = sql[i + 1];
+    if (ch === '-' && nx === '-') {
+      let j = i; while (j < n && sql[j] !== '\n') j++;
+      blank(i, j, ' '); i = j; continue;
+    }
+    if (ch === '/' && nx === '*') {
+      let j = sql.indexOf('*/', i + 2); j = j < 0 ? n : j + 2;
+      blank(i, j, ' '); i = j; continue;
+    }
+    if ((ch === 'q' || ch === 'Q') && nx === "'" && !isIdentChar(sql[i - 1]) && i + 2 < n) {
+      const open = sql[i + 2];
+      const close = { '[': ']', '{': '}', '(': ')', '<': '>' }[open] || open;
+      let j = sql.indexOf(close + "'", i + 3); j = j < 0 ? n : j + 2;
+      blank(i + 1, j, ' '); i = j; continue;
+    }
     if (ch === "'") {
-      out += ' ';
-      i++;
-      while (i < sql.length) {
-        if (sql[i] === "'" && sql[i + 1] === "'") { out += '  '; i += 2; continue; }
-        if (sql[i] === "'") { out += ' '; i++; break; }
-        out += ' '; i++;
+      let j = i + 1;
+      while (j < n) {
+        if (sql[j] === "'" && sql[j + 1] === "'") { j += 2; continue; }
+        if (sql[j] === "'") { j++; break; }
+        j++;
       }
-      continue;
+      blank(i + 1, j - 1, ' '); i = j; continue;
     }
-    if (ch === '-' && sql[i + 1] === '-') {
-      while (i < sql.length && sql[i] !== '\n') { out += ' '; i++; }
-      continue;
+    if (ch === '"') {
+      let j = sql.indexOf('"', i + 1); j = j < 0 ? n : j + 1;
+      blank(i + 1, j - 1, '_'); i = j; continue;
     }
-    if (ch === '/' && sql[i + 1] === '*') {
-      out += '  '; i += 2;
-      while (i < sql.length && !(sql[i] === '*' && sql[i + 1] === '/')) { out += ' '; i++; }
-      if (i < sql.length) { out += '  '; i += 2; }
-      continue;
-    }
-    out += ch;
     i++;
   }
-  return out;
+  return out.join('');
 }
 
-// Paren depth at every character index, over the masked text — lets us
-// find the outermost (depth 0) WHERE and the outermost insertion point,
-// ignoring anything inside a scalar subquery or function call.
+// Bracket depth at every character: '(' gets the depth outside it, ')' the
+// depth after closing — so a matching pair shares one depth value.
 function depthMap(masked) {
   const depths = new Array(masked.length);
   let depth = 0;
@@ -76,330 +106,359 @@ function depthMap(masked) {
   return depths;
 }
 
-// --- scope-aware SELECT-block scanner ---------------------------------------
-// Every helper works on the MASKED text (literals/comments blanked, same
-// length as the original, so indices map 1:1 onto the original SQL) plus its
-// paren-depth map. "Top level of a range" = characters sitting at the range's
-// own base depth, i.e. not inside a nested ( ... ).
-const SET_OP_RE     = /\b(?:UNION\s+ALL|UNION|INTERSECT|MINUS|EXCEPT)\b/ig;
-const CLAUSE_END_RE = /\b(?:WHERE|GROUP\s+BY|HAVING|ORDER\s+BY|CONNECT\s+BY|START\s+WITH|MODEL|FETCH\s+(?:FIRST|NEXT)|OFFSET|FOR\s+UPDATE)\b/ig;
-const JOIN_RE       = /\b(?:(?:INNER|LEFT|RIGHT|FULL|CROSS|NATURAL|OUTER)\s+)*JOIN\b/ig;
-const IDENT         = '(?:"[^"]+"|[A-Za-z_][\\w$#]*)';
-const TABLE_ITEM_RE = new RegExp(`^(${IDENT}(?:\\s*\\.\\s*${IDENT})*)(?:\\s*@\\s*[\\w$#.]+)?\\s*(?:AS\\s+)?(${IDENT})?$`, 'i');
-
-function topLevelMatches(masked, depths, re, start, end, base) {
-  const r = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g');
-  r.lastIndex = start;
-  const out = [];
-  let m;
-  while ((m = r.exec(masked)) && m.index < end) {
-    if (depths[m.index] === base) out.push({ index: m.index, text: m[0] });
-    if (m[0].length === 0) r.lastIndex++;
-  }
-  return out;
-}
-
-// Index of the ')' closing the '(' at `open` (whose own depth is `base`).
-function matchingClose(masked, depths, open, base) {
-  for (let i = open + 1; i < masked.length; i++) {
-    if (masked[i] === ')' && depths[i] === base) return i;
+function matchingParen(masked, depths, openIdx) {
+  for (let j = openIdx + 1; j < masked.length; j++) {
+    if (masked[j] === ')' && depths[j] === depths[openIdx]) return j;
   }
   return -1;
 }
 
-function skipWs(masked, pos, end) {
-  while (pos < end && /\s/.test(masked[pos])) pos++;
-  return pos;
+// Mirrors sql_guard.clean_sql: trailing "/" line and trailing semicolons.
+function cleanSql(sql) {
+  let text = (sql || '').trim();
+  text = text.replace(/\n\s*\/\s*$/, '').trim();
+  while (text.endsWith(';')) text = text.slice(0, -1).trimEnd();
+  return text;
 }
 
-function parenBalance(masked) {
-  let d = 0;
-  for (let i = 0; i < masked.length; i++) {
-    if (masked[i] === '(') d++;
-    else if (masked[i] === ')') d--;
+// ---------- 2. statement analysis ----------
+const NB = '(?<![.\\w$#])'; // not preceded by an identifier char or '.' (so a.offset / x_from never match)
+const IDENT = '(?:"[^"]+"|[A-Za-z_][A-Za-z0-9_$#]*)';
+const RE_SELECT = new RegExp(`${NB}SELECT\\b`, 'gi');
+const RE_FROM = new RegExp(`${NB}FROM\\b`, 'gi');
+const RE_SET_OP = new RegExp(`${NB}(?:UNION|INTERSECT|MINUS|EXCEPT)\\b`, 'gi');
+const RE_CLAUSE_END = new RegExp(
+  `${NB}(?:WHERE|START\\s+WITH|CONNECT\\s+BY|GROUP\\s+BY|HAVING|ORDER\\s+(?:SIBLINGS\\s+)?BY|`
+  + 'FETCH\\s+(?:FIRST|NEXT)|OFFSET\\s+:?[\\w$#]+\\s+ROWS?|FOR\\s+UPDATE|UNION|INTERSECT|MINUS|EXCEPT)\\b', 'gi'
+);
+const RE_JOIN = new RegExp(
+  `${NB}(?:(?:NATURAL\\s+)?(?:(?:LEFT|RIGHT|FULL)(?:\\s+OUTER)?\\s+|INNER\\s+|CROSS\\s+)?JOIN|(?:CROSS|OUTER)\\s+APPLY)\\b`, 'gi'
+);
+const RE_ON_USING = new RegExp(`${NB}(?:ON|USING)\\b`, 'gi');
+const RE_WITH = new RegExp(`${NB}WITH\\b`, 'gi');
+const NOT_AN_ALIAS = new Set([
+  'ON', 'USING', 'WHERE', 'START', 'CONNECT', 'GROUP', 'HAVING', 'ORDER', 'FETCH', 'OFFSET', 'FOR', 'UNION', 'INTERSECT',
+  'MINUS', 'EXCEPT', 'JOIN', 'INNER', 'LEFT', 'RIGHT', 'FULL', 'CROSS', 'NATURAL', 'OUTER', 'PIVOT', 'UNPIVOT',
+  'PARTITION', 'SUBPARTITION', 'SAMPLE', 'VERSIONS', 'AS', 'MODEL', 'WINDOW',
+]);
+
+// All matches of a global regex inside [from, to) whose start is at `depth`.
+function matchesAtDepth(re, masked, depths, from, to, depth) {
+  const out = [];
+  re.lastIndex = from;
+  let m;
+  while ((m = re.exec(masked)) && m.index < to) {
+    if (depths[m.index] === depth) out.push({ index: m.index, length: m[0].length, text: m[0] });
+    if (m[0].length === 0) re.lastIndex++;
   }
-  return d;
+  return out;
 }
 
-// Walks one query expression range, splitting it on top-level set operators.
-function collectRange(ctx, start, end, base) {
-  const ops = topLevelMatches(ctx.masked, ctx.depths, SET_OP_RE, start, end, base);
-  let bs = start;
-  for (const op of ops) {
-    collectBranch(ctx, bs, op.index, base);
-    bs = op.index + op.text.length;
+function firstAtDepth(re, masked, depths, from, to, depth) {
+  re.lastIndex = from;
+  let m;
+  while ((m = re.exec(masked)) && m.index < to) {
+    if (depths[m.index] === depth) return { index: m.index, length: m[0].length, text: m[0] };
   }
-  collectBranch(ctx, bs, end, base);
+  return null;
 }
 
-// One branch: `SELECT ...`, `WITH ... SELECT ...`, or a parenthesised query.
-function collectBranch(ctx, bs, be, base) {
-  const { masked, depths } = ctx;
-  const s = skipWs(masked, bs, be);
-  if (s >= be) return;
-
-  if (masked[s] === '(') {
-    const q = matchingClose(masked, depths, s, base);
-    if (q < 0 || masked.slice(q + 1, be).trim() !== '') {
-      throw new Error('unsupported parenthesised query shape');
-    }
-    return collectRange(ctx, s + 1, q, base + 1);
-  }
-
-  const head = masked.slice(s, Math.min(be, s + 8));
-
-  if (/^WITH\b/i.test(head)) {
-    let pos = s + 4;
+// Names defined by WITH ... AS ( ... ) — not real tables (sql_guard._cte_names).
+function findCteNames(masked, depths) {
+  const names = new Set();
+  RE_WITH.lastIndex = 0;
+  let m;
+  const identAt = new RegExp(`^\\s*(${IDENT})`);
+  while ((m = RE_WITH.exec(masked))) {
+    let pos = m.index + m[0].length;
     for (;;) {
-      pos = skipWs(masked, pos, be);
-      const idm = new RegExp('^' + IDENT, 'i').exec(masked.slice(pos, be));
-      if (!idm || /^(?:FUNCTION|PROCEDURE)$/i.test(idm[0])) throw new Error('unsupported WITH clause');
-      pos = skipWs(masked, pos + idm[0].length, be);
-      if (masked[pos] === '(') {            // optional CTE column list
-        const q = matchingClose(masked, depths, pos, base);
-        if (q < 0) throw new Error('unbalanced WITH column list');
-        pos = skipWs(masked, q + 1, be);
+      const id = identAt.exec(masked.slice(pos));
+      if (!id) break;
+      const name = id[1].replace(/"/g, '').toUpperCase();
+      let p = pos + id[0].length;
+      while (p < masked.length && /\s/.test(masked[p])) p++;
+      if (masked[p] === '(') { // optional column list
+        const close = matchingParen(masked, depths, p);
+        if (close < 0) break;
+        p = close + 1;
+        while (p < masked.length && /\s/.test(masked[p])) p++;
       }
-      if (!/^AS\b/i.test(masked.slice(pos, pos + 3))) throw new Error('unsupported WITH clause (expected AS)');
-      pos = skipWs(masked, pos + 2, be);
-      if (masked[pos] !== '(') throw new Error('unsupported WITH clause (expected body)');
-      const q = matchingClose(masked, depths, pos, base);
-      if (q < 0) throw new Error('unbalanced WITH body');
-      collectRange(ctx, pos + 1, q, base + 1);
-      pos = skipWs(masked, q + 1, be);
-      if (masked[pos] === ',') { pos++; continue; }
-      break;
+      if (!/^AS\b/i.test(masked.slice(p, p + 3))) break;
+      p += 2;
+      while (p < masked.length && /\s/.test(masked[p])) p++;
+      if (masked[p] !== '(') break;
+      const close = matchingParen(masked, depths, p);
+      if (close < 0) break;
+      names.add(name);
+      p = close + 1;
+      while (p < masked.length && /\s/.test(masked[p])) p++;
+      if (masked[p] !== ',') break;
+      pos = p + 1;
     }
-    return collectBranch(ctx, pos, be, base);
   }
-
-  if (!/^SELECT\b/i.test(head)) throw new Error('unsupported statement (not a SELECT)');
-
-  const fromHit = topLevelMatches(masked, depths, /\bFROM\b/ig, s, be, base)[0];
-  if (!fromHit) return;                      // no FROM -> no base tables to restrict
-  const fromStart = fromHit.index + 4;
-  const ends = topLevelMatches(masked, depths, CLAUSE_END_RE, fromStart, be, base);
-  const fromEnd = ends.length ? ends[0].index : be;
-  const tables = parseFromClause(ctx, fromStart, fromEnd, base);
-
-  // Trim trailing whitespace / ';' using the ORIGINAL text, not the masked one:
-  // masking blanks string literals to spaces, so trimming the masked text would
-  // eat a trailing literal (`... AUTH_STAT = 'A'`) and the splice would land in
-  // the middle of the last condition.
-  let trimmedEnd = be;
-  while (trimmedEnd > s && /[\s;]/.test(ctx.sql[trimmedEnd - 1])) trimmedEnd--;
-
-  const whereHit = ends.find((e) => /^WHERE$/i.test(e.text));
-  let insertAt;
-  if (whereHit) {
-    const next = ends.find((e) => e.index > whereHit.index);
-    insertAt = next ? next.index : trimmedEnd;
-  } else {
-    insertAt = ends.length ? ends[0].index : trimmedEnd;
-  }
-  ctx.blocks.push({
-    tables, hasWhere: !!whereHit, insertAt,
-    // Where the existing predicate starts, so it can be wrapped in ( ... ) before
-    // our `AND (restriction)` is appended — `a = 1 OR b = 2 AND restriction`
-    // would otherwise bind the restriction to the last OR branch only.
-    whereBodyAt: whereHit ? whereHit.index + whereHit.text.length : -1,
-  });
+  return names;
 }
 
-// Splits a FROM clause on top-level commas and JOIN keywords. Returns this
-// select's own base tables; inline views are collected as their own blocks.
-function parseFromClause(ctx, fs, fe, base) {
-  const { masked, depths } = ctx;
-  const seps = [
-    ...topLevelMatches(masked, depths, /,/g, fs, fe, base).map((m) => ({ index: m.index, len: 1 })),
-    ...topLevelMatches(masked, depths, JOIN_RE, fs, fe, base).map((m) => ({ index: m.index, len: m.text.length })),
-  ].sort((a, b) => a.index - b.index);
-
+// Tables of one FROM clause [from, to) at bracket depth `depth`:
+// [{ name: REAL_NAME_UPPER, qualifier: text to prefix columns with }]
+function parseFromItems(sql, masked, depths, from, to, depth) {
+  const cuts = [];
+  for (let i = from; i < to; i++) if (masked[i] === ',' && depths[i] === depth) cuts.push({ index: i, length: 1 });
+  for (const j of matchesAtDepth(RE_JOIN, masked, depths, from, to, depth)) cuts.push(j);
+  cuts.sort((a, b) => a.index - b.index);
   const segments = [];
-  let a = fs;
-  for (const sp of seps) { segments.push([a, sp.index]); a = sp.index + sp.len; }
-  segments.push([a, fe]);
+  let segStart = from;
+  for (const c of cuts) { segments.push([segStart, c.index]); segStart = c.index + c.length; }
+  segments.push([segStart, to]);
 
   const tables = [];
-  for (const [segStart, segEnd] of segments) {
-    const cut = topLevelMatches(masked, depths, /\b(?:ON|USING)\b/ig, segStart, segEnd, base)[0];
-    const e = cut ? cut.index : segEnd;
-    const p = skipWs(masked, segStart, e);
-    const text = masked.slice(p, e).trim();
-    if (!text) continue;
-
-    if (masked[p] === '(') {
-      const q = matchingClose(masked, depths, p, base);
-      if (q < 0) throw new Error('unbalanced FROM item');
-      const inner = skipWs(masked, p + 1, q);
-      if (/^(?:SELECT|WITH)\b/i.test(masked.slice(inner, inner + 6)) || masked[inner] === '(') {
-        collectRange(ctx, p + 1, q, base + 1);                      // inline view
-      } else {
-        tables.push(...parseFromClause(ctx, p + 1, q, base + 1));  // parenthesised join
-      }
+  const headRe = new RegExp(`^(${IDENT}(?:\\s*\\.\\s*${IDENT})*)(@[A-Za-z0-9_$#.]+)?`);
+  const aliasRe = new RegExp(`^\\s+(?:AS\\s+)?(${IDENT})`, 'i');
+  for (let [a, b] of segments) {
+    const cond = firstAtDepth(RE_ON_USING, masked, depths, a, b, depth);
+    if (cond) b = cond.index; // drop the join condition
+    while (a < b && /\s/.test(masked[a])) a++;
+    while (b > a && /\s/.test(masked[b - 1])) b--;
+    if (a >= b) continue;
+    const segMasked = masked.slice(a, b);
+    if (masked[a] === '(') {
+      const close = matchingParen(masked, depths, a);
+      const inner = masked.slice(a + 1, close < 0 ? b : close).trim();
+      if (/^(SELECT|WITH)\b/i.test(inner)) continue; // inline view: restricted as its own query block
+      // parenthesised join tree: its tables belong to this block
+      tables.push(...parseFromItems(sql, masked, depths, a + 1, close < 0 ? b : close, depth + 1));
       continue;
     }
-
-    const m = TABLE_ITEM_RE.exec(text);
-    if (m) {
-      const unq = (x) => x.replace(/^"|"$/g, '').toUpperCase();
-      const table = unq(m[1].split('.').pop().trim());
-      tables.push({ table, alias: m[2] ? unq(m[2]) : table });
-    } else if (!text.includes('(')) {
-      throw new Error(`unrecognised FROM item "${text.slice(0, 60)}"`);
+    if (/^(TABLE|THE|XMLTABLE|JSON_TABLE|LATERAL)\s*\(/i.test(segMasked)) continue; // table function, not a table
+    const head = headRe.exec(sql.slice(a, b));
+    if (!head) {
+      throw new Error(`Could not read FROM item "${sql.slice(a, b).trim().slice(0, 60)}" to apply restrictions — refusing to run it unrestricted.`);
     }
-    // else: a table function / TABLE(...) / XMLTABLE(...) — not a base table, nothing to restrict
+    if (head[2]) continue; // remote table over a DB link — not restricted (sql_guard does the same)
+    const parts = head[1].split('.').map((p) => p.trim());
+    const last = parts[parts.length - 1];
+    const name = last.startsWith('"') ? last.slice(1, -1).toUpperCase() : last.toUpperCase();
+    let qualifier = last;
+    const rest = sql.slice(a + head[0].length, b);
+    const al = aliasRe.exec(rest);
+    if (al && !NOT_AN_ALIAS.has(al[1].replace(/"/g, '').toUpperCase())) qualifier = al[1];
+    tables.push({ name, qualifier });
   }
   return tables;
 }
 
+// Every SELECT block: { depth, fromEnd, where: {start, end} | null, tables }
+function analyzeSql(sql) {
+  const masked = maskSql(sql);
+  const depths = depthMap(masked);
+  const cteNames = findCteNames(masked, depths);
+  const blocks = [];
+  RE_SELECT.lastIndex = 0;
+  let m;
+  const selects = [];
+  while ((m = RE_SELECT.exec(masked))) selects.push(m.index);
+  for (const s of selects) {
+    const d = depths[s];
+    let end = masked.length;
+    for (let i = s; i < masked.length; i++) if (masked[i] === ')' && depths[i] < d) { end = i; break; }
+    const setOp = firstAtDepth(RE_SET_OP, masked, depths, s + 6, end, d);
+    if (setOp) end = setOp.index;
+    const from = firstAtDepth(RE_FROM, masked, depths, s + 6, end, d);
+    if (!from) continue;
+    const fromBody = from.index + from.length;
+    const clause = firstAtDepth(RE_CLAUSE_END, masked, depths, fromBody, end, d);
+    const fromEnd = clause ? clause.index : end;
+    let where = null;
+    if (clause && /^WHERE$/i.test(clause.text)) {
+      const whereBody = clause.index + clause.length;
+      const next = firstAtDepth(RE_CLAUSE_END, masked, depths, whereBody, end, d);
+      where = { start: whereBody, end: next ? next.index : end };
+    }
+    blocks.push({ depth: d, fromEnd, where, tables: parseFromItems(sql, masked, depths, fromBody, fromEnd, d) });
+  }
+  return { blocks, cteNames };
+}
 
+// ---------- 3. catalog: columns per table, following synonyms ----------
+// Mirrors report_execution.list_columns_for_table + resolve_synonym_target.
+const CATALOG_TTL_MS = 10 * 60 * 1000;
+const catalogCache = new Map(); // NAME -> { cols: Set, canonical: string|null, at }
+let currentUserPromise = null;
+
+async function currentUser() {
+  if (!currentUserPromise) {
+    currentUserPromise = db.execute('SELECT USER AS U FROM DUAL')
+      .then((r) => String(r.rows[0].U).toUpperCase())
+      .catch((e) => { currentUserPromise = null; throw e; });
+  }
+  return currentUserPromise;
+}
+
+async function ownColumns(name) {
+  const r = await db.execute('SELECT COLUMN_NAME FROM USER_TAB_COLUMNS WHERE TABLE_NAME = :t', { t: name });
+  return r.rows.map((x) => String(x.COLUMN_NAME).toUpperCase());
+}
+
+async function lookupTable(name, depth = 0) {
+  const own = await ownColumns(name);
+  if (own.length) return { cols: new Set(own), canonical: name };
+  if (depth >= 3) return { cols: new Set(), canonical: null };
+  const syn = await db.execute(
+    'SELECT TABLE_OWNER, TABLE_NAME, DB_LINK FROM USER_SYNONYMS WHERE SYNONYM_NAME = :t', { t: name }
+  );
+  const row = syn.rows[0];
+  if (!row || row.DB_LINK) return { cols: new Set(), canonical: null };
+  const owner = String(row.TABLE_OWNER).toUpperCase();
+  const target = String(row.TABLE_NAME).toUpperCase();
+  if (owner === await currentUser()) return lookupTable(target, depth + 1);
+  const r = await db.execute(
+    'SELECT COLUMN_NAME FROM ALL_TAB_COLUMNS WHERE OWNER = :o AND TABLE_NAME = :t', { o: owner, t: target }
+  );
+  return { cols: new Set(r.rows.map((x) => String(x.COLUMN_NAME).toUpperCase())), canonical: target };
+}
+
+async function resolveCatalog(names) {
+  const out = {};
+  for (const name of names) {
+    const hit = catalogCache.get(name);
+    if (hit && Date.now() - hit.at < CATALOG_TTL_MS) { out[name] = hit; continue; }
+    const info = await lookupTable(name);
+    const entry = { ...info, at: Date.now() };
+    catalogCache.set(name, entry);
+    out[name] = entry;
+  }
+  return out;
+}
+
+// ---------- 4. filters ----------
 function bindName(dimensionId, column) {
   return `restrict_${(dimensionId + '_' + column).replace(/[^A-Za-z0-9_]/g, '_')}`;
 }
 
-// --- table/column matching, mirroring sql_restrict.py's _load_dimensions +
-// the matching loop in apply_restrictions_to_sql ---
-
-async function fetchRealColumns(tableNames) {
-  if (!tableNames.length) return {};
-  const placeholders = tableNames.map((_, i) => `:t${i}`).join(',');
+// Same condition text as sql_restrict.apply_restrictions_to_sql.
+function buildCondition(qualifier, column, { dim, mode, values, nullPasses }) {
+  const bind = bindName(dim.dimension_id, column);
   const binds = {};
-  tableNames.forEach((t, i) => { binds[`t${i}`] = t.toUpperCase(); });
-  const result = await db.execute(
-    `SELECT TABLE_NAME, COLUMN_NAME FROM USER_TAB_COLUMNS WHERE TABLE_NAME IN (${placeholders})`, // noqa: identifiers only
-    binds
-  );
-  const byTable = {};
-  for (const row of result.rows) {
-    const t = row.TABLE_NAME.toUpperCase();
-    (byTable[t] = byTable[t] || []).push(row.COLUMN_NAME.toUpperCase());
+  let text;
+  if (mode === 'whitelist' && !values.length) {
+    text = '1 = 0';
+  } else {
+    const op = mode === 'blocklist' ? 'NOT IN' : 'IN';
+    const sorted = values.map(String).sort();
+    const chunks = [];
+    for (let i = 0; i < sorted.length; i += 999) chunks.push(sorted.slice(i, i + 999)); // ORA-01795
+    if (chunks.length <= 1) {
+      text = `${qualifier}.${column} ${op} (:${bind})`;
+      binds[bind] = sorted.join(',');
+    } else {
+      const joiner = mode === 'blocklist' ? ' AND ' : ' OR ';
+      text = '(' + chunks.map((chunk, idx) => {
+        binds[`${bind}_${idx}`] = chunk.join(',');
+        return `${qualifier}.${column} ${op} (:${bind}_${idx})`;
+      }).join(joiner) + ')';
+    }
   }
-  return byTable;
+  if (nullPasses) text = `(${text} OR ${qualifier}.${column} IS NULL)`;
+  return { text, binds };
 }
 
-// Builds the per-dimension restriction conditions for ONE select's base tables
-// (mirrors sql_restrict.py's matching loop).
-function buildBlockConditions(fromTables, dimensionConfigs, restrictions, realColumnsByTable) {
-  const conditions = []; // [{conditionText, binds}]
+// Which (table, column) each dimension filters, over every real table the
+// statement uses — sql_restrict.apply_restrictions_to_sql's matching loop.
+function planDimensions(usedTables, catalog, dimensionConfigs, restrictions) {
+  const plan = [];
   for (const dim of dimensionConfigs) {
     const restriction = restrictions[dim.dimension_id];
     if (!restriction) continue; // nothing resolved -> unrestricted for this dimension
     const values = [...(restriction.values || [])];
     const mode = restriction.mode || 'blocklist';
     if (mode === 'blocklist' && !values.length) continue;
-
-    const cols = (dim.column_names || []).map((c) => c.toUpperCase());
-    const masterTables = dim.master_tables || {};
+    const cols = [...new Set((dim.column_names || []).map((c) => c.toUpperCase()))];
+    const masterTables = {};
+    for (const [k, v] of Object.entries(dim.master_tables || {})) masterTables[k.toUpperCase()] = (v || '').toUpperCase();
     const vcfg = dim.value_source_config || {};
-    const nullPasses = !!vcfg.null_passes;
-    const singleColumn = !!vcfg.single_column_per_table;
     const priority = (vcfg.column_priority || []).map((c) => c.toUpperCase());
-    const secondaryTables = new Set((vcfg.secondary_tables || []).map((t) => t.toUpperCase()));
+    const secondary = new Set((vcfg.secondary_tables || []).map((t) => t.toUpperCase()));
 
-    const matchesPerAlias = []; // [{alias, column}]
-    for (const { table, alias } of fromTables) {
-      const tableCols = new Set(realColumnsByTable[table] || []);
+    let entries = [];
+    for (const table of usedTables) {
+      const info = catalog[table];
+      if (!info || !info.cols.size) continue;
+      const canonical = info.canonical && info.canonical !== table ? info.canonical : null;
+      const lookupKey = Object.prototype.hasOwnProperty.call(masterTables, table) ? table
+        : (canonical && Object.prototype.hasOwnProperty.call(masterTables, canonical) ? canonical : null);
       let matches;
-      if (Object.prototype.hasOwnProperty.call(masterTables, table)) {
-        const masterCol = (masterTables[table] || '').toUpperCase();
-        matches = masterCol && tableCols.has(masterCol) ? [masterCol] : [];
+      if (lookupKey !== null) {
+        const masterCol = masterTables[lookupKey];
+        matches = masterCol && info.cols.has(masterCol) ? [masterCol] : [];
       } else {
-        matches = cols.filter((c) => tableCols.has(c));
-        if (singleColumn && matches.length > 1) {
+        matches = cols.filter((c) => info.cols.has(c));
+        if (vcfg.single_column_per_table && matches.length > 1) {
           const preferred = priority.filter((c) => matches.includes(c));
           matches = [preferred.length ? preferred[0] : matches[0]];
         }
       }
-      for (const col of matches) matchesPerAlias.push({ alias, table, column: col });
+      for (const column of matches) entries.push({ table, column, canonical });
     }
-
-    let entries = matchesPerAlias;
-    if (secondaryTables.size && entries.length) {
-      const primary = entries.filter((e) => !secondaryTables.has(e.table));
+    if (secondary.size && entries.length) {
+      const primary = entries.filter((e) => !secondary.has(e.table) && !(e.canonical && secondary.has(e.canonical)));
       if (primary.length) entries = primary;
     }
+    if (entries.length) plan.push({ dim, mode, values, nullPasses: !!vcfg.null_passes, entries });
+  }
+  return plan;
+}
 
-    for (const { alias, column } of entries) {
-      const bind = bindName(dim.dimension_id, column);
-      let conditionText;
-      const binds = {};
-      if (mode === 'whitelist' && !values.length) {
-        conditionText = '1 = 0';
-      } else {
-        const op = mode === 'blocklist' ? 'NOT IN' : 'IN';
-        const sorted = values.map(String).sort();
-        const chunkSize = 999;
-        const chunks = [];
-        for (let i = 0; i < sorted.length; i += chunkSize) chunks.push(sorted.slice(i, i + chunkSize));
-        if (chunks.length <= 1) {
-          conditionText = `${alias}.${column} ${op} (:${bind})`;
-          binds[bind] = sorted.join(',');
-        } else {
-          const joiner = mode === 'blocklist' ? ' AND ' : ' OR ';
-          const parts = chunks.map((chunk, idx) => {
-            const chunkBind = `${bind}_${idx}`;
-            binds[chunkBind] = chunk.join(',');
-            return `${alias}.${column} ${op} (:${chunkBind})`;
-          });
-          conditionText = '(' + parts.join(joiner) + ')';
+// Returns { sql, params, applied: [{dimension, table, column}] }
+async function injectRestrictions(sql, dimensionConfigs, restrictions) {
+  const cleaned = cleanSql(sql);
+  if (!cleaned || !restrictions || !Object.keys(restrictions).length) return { sql: cleaned, params: {}, applied: [] };
+
+  const { blocks, cteNames } = analyzeSql(cleaned);
+  const used = [...new Set(blocks.flatMap((b) => b.tables.map((t) => t.name)))]
+    .filter((n) => n !== 'DUAL' && !cteNames.has(n));
+  if (!used.length) return { sql: cleaned, params: {}, applied: [] };
+
+  const catalog = await resolveCatalog(used);
+  const plan = planDimensions(used, catalog, dimensionConfigs, restrictions);
+  if (!plan.length) return { sql: cleaned, params: {}, applied: [] };
+
+  const inserts = [];
+  const params = {};
+  const applied = [];
+  for (const block of blocks) {
+    const conds = [];
+    for (const t of block.tables) {
+      if (t.name === 'DUAL' || cteNames.has(t.name)) continue;
+      for (const p of plan) {
+        for (const e of p.entries) {
+          if (e.table !== t.name) continue;
+          const { text, binds } = buildCondition(t.qualifier, e.column, p);
+          conds.push(text);
+          Object.assign(params, binds);
+          applied.push({ dimension: p.dim.name, table: e.table, column: e.column });
         }
       }
-      if (nullPasses) conditionText = `(${conditionText} OR ${alias}.${column} IS NULL)`;
-      conditions.push({ conditionText, binds });
     }
-  }
-  return conditions;
-}
-
-async function injectRestrictions(sql, dimensionConfigs, restrictions) {
-  const refuse = (why) => new Error(`Could not analyse report SQL to apply restrictions (${why}): refusing to run it unrestricted.`);
-  const masked = maskLiterals(sql);
-  if (/&\s*[A-Za-z_]/.test(masked)) throw refuse('Oracle lexical substitution such as &PM_WHERE_CLAUSE is not supported');
-  if (parenBalance(masked) !== 0) throw refuse('unbalanced parentheses');
-
-  const ctx = { sql, masked, depths: depthMap(masked), blocks: [] };
-  try {
-    collectRange(ctx, 0, masked.length, 0);
-  } catch (err) {
-    throw refuse(err.message);
-  }
-  if (!ctx.blocks.length) return { sql, params: {} };
-
-  const realColumnsByTable = await fetchRealColumns(
-    [...new Set(ctx.blocks.flatMap((b) => b.tables.map((t) => t.table)))]
-  );
-
-  const edits = []; // [{at, text}] — one per select that received a condition
-  const params = {};
-  for (const block of ctx.blocks) {
-    const conditions = buildBlockConditions(block.tables, dimensionConfigs, restrictions, realColumnsByTable);
-    if (!conditions.length) continue;
-    const extraText = conditions.map((c) => c.conditionText).join(' AND ');
-    Object.assign(params, ...conditions.map((c) => c.binds));
-    // Leading newline so the splice can never land inside a trailing -- comment.
-    if (block.hasWhere) {
-      edits.push({ at: block.whereBodyAt, text: ' (' });
-      edits.push({ at: block.insertAt, text: `\n) AND (${extraText}) \n` });
+    if (!conds.length) continue;
+    const condText = conds.join(' AND ');
+    if (block.where) {
+      inserts.push({ pos: block.where.start, text: ' (' });
+      inserts.push({ pos: block.where.end, text: `\n) AND (${condText}) ` });
     } else {
-      edits.push({ at: block.insertAt, text: `\n WHERE (${extraText}) \n` });
+      inserts.push({ pos: block.fromEnd, text: `\nWHERE ${condText} ` });
     }
   }
-  if (!edits.length) return { sql, params: {} };
-
-  // Right-to-left so earlier indices stay valid (stable sort keeps the order of
-  // equal positions).
-  edits.sort((x, y) => y.at - x.at);
-  let newSql = sql;
-  for (const { at, text } of edits) newSql = newSql.slice(0, at) + text + newSql.slice(at);
-  return { sql: newSql, params };
+  let out = cleaned;
+  inserts.sort((a, b) => b.pos - a.pos);
+  for (const ins of inserts) out = out.slice(0, ins.pos) + ins.text + out.slice(ins.pos);
+  return { sql: out, params, applied };
 }
 
-
-// --- execution, with the same comma-joined-value -> exploded :bind_0,
-// :bind_1, ... rewrite report_execution.execute_real_db_query already does
-// on the Python side, so multi-value report parameters (e.g.
-// PM_ACCOUNT_TYPE: 'Y,S,U,N,D,C,L') bind correctly here too ---
+// ---------- 5. execution ----------
+// Same comma-joined-value -> exploded :bind_0, :bind_1, ... rewrite
+// report_execution.execute_real_db_query does on the Python side, so
+// multi-value report parameters (e.g. PM_ACCOUNT_TYPE: 'Y,S,U,N,D,C,L') bind
+// correctly here too.
 
 // A plain ISO date string ('2026-01-01') or datetime ('...T...Z') bound as
 // VARCHAR2 needs Oracle to implicitly convert it wherever the SQL uses it as
@@ -421,55 +480,40 @@ function coerceDateString(val) {
   return val;
 }
 
-// Bind placeholders are located on the literal/comment-MASKED text, never the
-// raw SQL: a data model's SQL often carries a commented-out filter such as
-// `-- AND a.branch_code IN(:PM_BRANCH_CODE)` (Account Balance Product Wise
-// Test does), or a time-format literal like 'HH24:MI'. Oracle ignores those,
-// so a bind created for them is an extra value with no placeholder and
-// node-oracledb rejects the whole statement with NJS-098 ("N bind placeholders
-// were used in the SQL statement but N+1 bind values were provided"). Matches
-// are spliced back by position (not a global string replace) so a `:NAME`
-// inside a literal/comment is never rewritten either.
 function explodeAndBind(sql, params) {
-  const masked = maskLiterals(sql);
+  const masked = maskSql(sql); // never treat ':x' inside a literal/comment as a bind
+  const bindNames = [];
+  const re = /:([A-Za-z][A-Za-z0-9_]*)/g;
+  let m;
+  while ((m = re.exec(masked))) if (!bindNames.includes(m[1])) bindNames.push(m[1]);
   const normalized = {};
   for (const [k, v] of Object.entries(params || {})) normalized[k.toLowerCase()] = v;
 
+  let modifiedSql = sql;
   const finalBinds = {};
-  const replacements = new Map(); // bind name -> text to substitute for every `:name`
-  let modifiedSql = '';
-  let last = 0;
-  const re = /:([A-Za-z0-9_]+)/g;
-  let m;
-  while ((m = re.exec(masked))) {
-    const bind = m[1];
-    if (!replacements.has(bind)) {
-      let val = normalized[bind.toLowerCase()];
-      if (Array.isArray(val)) val = val.map(String).join(',');
-      if (val != null && typeof val === 'string' && val.includes(',')) {
-        const parts = val.split(',').map((p) => p.trim());
-        replacements.set(bind, parts.map((part, idx) => {
-          const name = `${bind}_${idx}`;
-          finalBinds[name] = part;
-          return `:${name}`;
-        }).join(', '));
-      } else {
-        finalBinds[bind] = val === undefined ? null : coerceDateString(val);
-        replacements.set(bind, `:${bind}`);
-      }
+  for (const bind of bindNames) {
+    let val = normalized[bind.toLowerCase()];
+    if (Array.isArray(val)) val = val.map(String).join(',');
+    if (val != null && typeof val === 'string' && val.includes(',')) {
+      const parts = val.split(',').map((p) => p.trim());
+      const newBinds = parts.map((part, idx) => {
+        const name = `${bind}_${idx}`;
+        finalBinds[name] = part;
+        return `:${name}`;
+      });
+      modifiedSql = modifiedSql.replace(new RegExp(`:${bind}\\b`, 'g'), newBinds.join(', '));
+    } else {
+      finalBinds[bind] = val === undefined ? null : coerceDateString(val);
     }
-    modifiedSql += sql.slice(last, m.index) + replacements.get(bind);
-    last = m.index + m[0].length;
   }
-  modifiedSql += sql.slice(last);
   return { sql: modifiedSql, binds: finalBinds };
 }
 
 // A true BLOB column (vs. a CLOB already holding base64 text, which
 // config/db.js's fetchAsString already resolves to a plain string) still
 // comes back as a raw Buffer — base64-encode it here so it matches exactly
-// what ReportingTool's own Python/cx_Oracle-based path already produces for
-// an image field (e.g. REPORT_PARAM.LOGO), and stays JSON-safe regardless.
+// what ReportingTool's own path produces for an image field
+// (e.g. REPORT_PARAM.LOGO), and stays JSON-safe regardless.
 function sanitizeRow(row) {
   const out = {};
   for (const [k, v] of Object.entries(row)) {
@@ -484,26 +528,28 @@ async function executeRestricted(sql, params) {
   return result.rows.map(sanitizeRow);
 }
 
-// --- top-level entry point, same call shape as
-// reportingToolService.getRestrictedDatasets(datasets, params, flexcubeUserId) ---
-
+// ---------- 6. entry point ----------
+// Same call shape as reportingToolService.getRestrictedDatasets(datasets, params, flexcubeUserId).
 async function getRestrictedDatasets(datasets, params, flexcubeUserId) {
   const reportingToolService = require('./reportingToolService');
   const restrictionValues = require('./restrictionValues');
 
-  const [dimensionConfigs, restrictions] = await Promise.all([
-    reportingToolService.getRestrictionConfig(),
-    restrictionValues.resolveRestrictions(flexcubeUserId),
-  ]);
+  const dimensionConfigs = await reportingToolService.getRestrictionConfig();
+  // Readiness — the same refusal ReportingTool's restricted-rows makes: with
+  // no dimension configured to resolve values, every report would run
+  // unfiltered. Refuse instead.
+  if (!(dimensionConfigs || []).some((d) => d.value_source_type === 'core_banking_query' && (d.column_names || []).length)) {
+    throw new Error('Row-level restriction is not configured (no dimension resolves its values from FLEXCUBE) — refusing to run reports unfiltered.');
+  }
+  const restrictions = await restrictionValues.resolveRestrictions(flexcubeUserId);
   const configuredDims = dimensionConfigs.filter((d) => (d.column_names || []).length);
 
   const result = {};
   for (const ds of datasets) {
     const { sql: restrictedSql, params: restrictionParams } = await injectRestrictions(ds.sql, configuredDims, restrictions);
-    const rows = await executeRestricted(restrictedSql, { ...params, ...restrictionParams });
-    result[ds.name] = rows;
+    result[ds.name] = await executeRestricted(restrictedSql, { ...params, ...restrictionParams });
   }
   return result;
 }
 
-module.exports = { getRestrictedDatasets, injectRestrictions, explodeAndBind };
+module.exports = { getRestrictedDatasets, injectRestrictions, explodeAndBind, analyzeSql, maskSql, cleanSql };

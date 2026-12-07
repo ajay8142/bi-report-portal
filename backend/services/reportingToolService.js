@@ -184,15 +184,15 @@ async function runReport({
 }
 
 // ============================================================
-//  3b. getRestrictedDatasets — the real-BI-Publisher restriction
-//      integration (see bipDataModelService.js + clientController.js's
-//      allow-list). Not part of bipSoapService.js's interface — real BI
-//      Publisher has no equivalent of this call; it's only ever reached for
-//      reports on the curated allow-list, which only ever run through
-//      bipSoapService.js's own runReport (now passed reportRawData), never
-//      through this module's own runReport above.
+//  3b. getRestrictedDatasets — THE row-level restriction call for every
+//      portal report, on both engines (see clientController.runReport):
+//      ReportingTool restricts each dataset's SQL with sql_restrict.py and
+//      executes it (restricted-rows), for the end-user named in
+//      X-Flexcube-User-Id. Refuses (4xx/5xx) rather than return unfiltered
+//      rows if restriction isn't configured or can't be enforced.
 //
-//      datasets: [{name, sql}, ...] (from bipDataModelService.extractDatasets)
+//      datasets: [{name, sql}, ...] (from bipDataModelService.extractDatasets
+//      or getRawDefinition below)
 //      params: {name: value} flattened from the report-run request's own
 //      submitted parameters (e.g. {PM_BRANCH_CODE: '001'}) — bound into
 //      each dataset's SQL alongside whatever restriction filter gets
@@ -210,13 +210,12 @@ async function getRestrictedDatasets(datasets, params, flexcubeUserId) {
 }
 
 // ============================================================
-//  3c. getRawDefinition / renderReport — lets clientController.js restrict a
-//  native ReportingTool report ITSELF (restrictionEngine.js, same local
-//  engine the "bip" path uses) instead of trusting ReportingTool's own
-//  execute+restrict+render done in one step via runReport() above. Mirrors
-//  the real-BIP reportRawData pattern: fetch the raw (unrestricted) query
-//  text, execute+restrict each query locally, then ask ReportingTool only
-//  to RENDER the already-restricted rows against this report's own layout.
+//  3c. getRawDefinition / renderReport — the native ReportingTool report
+//  path: fetch the report's raw (unrestricted) query text, restrict+execute
+//  it through getRestrictedDatasets (restricted-rows, same engine as the
+//  real-BIP path), then ask ReportingTool only to RENDER those already-
+//  restricted rows against the report's own layout. Mirrors the real-BIP
+//  reportRawData pattern.
 // ============================================================
 
 async function getRawDefinition(reportAbsolutePath, flexcubeUserId = null) {
@@ -258,7 +257,8 @@ async function renderReport({ reportAbsolutePath, format = 'pdf', params = {}, t
 //  ReportingTool's live /client/restriction-config endpoint only if that
 //  file is missing, with a short TTL cache, for normal day-to-day dev where
 //  ReportingTool is the live source of truth and the dictionary might
-//  genuinely change.
+//  genuinely change. Re-export the seed whenever ReportingTool's
+//  restriction_dimensions change, or the portal keeps applying old rules.
 // ============================================================
 
 const SEED_FILE_PATH = path.join(__dirname, '..', 'config', 'restrictionDimensions.seed.json');
