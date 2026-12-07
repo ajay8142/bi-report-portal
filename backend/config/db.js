@@ -5,6 +5,18 @@ const oracledb = require('oracledb');
 // oracledb.initOracleClient({ libDir: 'C:/oracle/instantclient_21_x' }); // Windows
 // oracledb.initOracleClient({ libDir: '/opt/oracle/instantclient_21_x' }); // Linux
 
+// Without this, a LOB column (e.g. REPORT_PARAM.LOGO, a CLOB holding the
+// bank logo as base64 text) comes back as an unresolved Lob stream object,
+// not a plain string/buffer — and that object holds an internal reference
+// back to its own connection, which is circular and throws
+// "Converting circular structure to JSON" the moment anything (axios
+// serializing a request body, JSON.stringify, etc.) tries to serialize a
+// row containing one. Confirmed live via services/restrictionEngine.js's
+// local query execution. Auto-resolving both here, globally, means every
+// query through this pool's connections gets plain, JSON-safe values.
+oracledb.fetchAsString = [oracledb.CLOB];
+oracledb.fetchAsBuffer = [oracledb.BLOB];
+
 let pool;
 
 async function initialize() {

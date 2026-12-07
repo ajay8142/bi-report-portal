@@ -148,12 +148,12 @@ export default function AssignReports() {
                     key={c.USER_ID}
                     style={{ ...(i % 2 === 0 ? s.rowEven : s.rowOdd), cursor:'pointer' }}
                     onClick={() => selectClient(c)}
-                    onMouseEnter={e => e.currentTarget.style.background = '#e3f2fd'}
-                    onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? '#fff' : '#f9fafb'}
+                    onMouseEnter={e => e.currentTarget.style.background = 'var(--row-hover)'}
+                    onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? 'var(--surface)' : 'var(--surface-alt)'}
                   >
                     <td style={{ ...s.td, ...s.tdNum }}>{i + 1}</td>
                     <td style={s.td}>👤 {c.NAME}</td>
-                    <td style={{ ...s.td, color:'#888' }}>{c.EMAIL}</td>
+                    <td style={{ ...s.td, color:'var(--text-muted)' }}>{c.EMAIL}</td>
                   </tr>
                 ))}
               </tbody>
@@ -204,8 +204,8 @@ export default function AssignReports() {
                       key={mod.absolutePath}
                       style={{ ...(i % 2 === 0 ? s.rowEven : s.rowOdd), cursor:'pointer' }}
                       onClick={() => loadReports(mod)}
-                      onMouseEnter={e => e.currentTarget.style.background = '#e3f2fd'}
-                      onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? '#fff' : '#f9fafb'}
+                      onMouseEnter={e => e.currentTarget.style.background = 'var(--row-hover)'}
+                      onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? 'var(--surface)' : 'var(--surface-alt)'}
                     >
                       <td style={{ ...s.td, ...s.tdNum }}>{i + 1}</td>
                       <td style={s.td}>📂 {mod.displayName}</td>
@@ -259,7 +259,7 @@ export default function AssignReports() {
                               <label style={{ ...s.toggleWrap, opacity: enabled ? 1 : 0.5, cursor: enabled ? 'pointer' : 'not-allowed' }}>
                                 <input type="checkbox" style={{ display:'none' }} checked={printFlag} disabled={!enabled}
                                   onChange={e => toggleFlag(r, 'PRINT', e.target.checked)} />
-                                <span style={{ ...s.toggleTrack, background: printFlag ? '#1976d2' : '#ccc' }}>
+                                <span style={{ ...s.toggleTrack, background: printFlag ? '#1976d2' : 'var(--border-strong)' }}>
                                   <span style={{ ...s.toggleThumb, left: printFlag ? '20px' : '2px' }} />
                                 </span>
                               </label>
@@ -268,7 +268,7 @@ export default function AssignReports() {
                               <label style={{ ...s.toggleWrap, opacity: enabled ? 1 : 0.5, cursor: enabled ? 'pointer' : 'not-allowed' }}>
                                 <input type="checkbox" style={{ display:'none' }} checked={generateFlag} disabled={!enabled}
                                   onChange={e => toggleFlag(r, 'GENERATE', e.target.checked)} />
-                                <span style={{ ...s.toggleTrack, background: generateFlag ? '#1976d2' : '#ccc' }}>
+                                <span style={{ ...s.toggleTrack, background: generateFlag ? '#1976d2' : 'var(--border-strong)' }}>
                                   <span style={{ ...s.toggleThumb, left: generateFlag ? '20px' : '2px' }} />
                                 </span>
                               </label>
@@ -277,7 +277,7 @@ export default function AssignReports() {
                               <label style={s.toggleWrap}>
                                 <input type="checkbox" style={{ display:'none' }} checked={enabled}
                                   onChange={e => toggle(r, e.target.checked)} />
-                                <span style={{ ...s.toggleTrack, background: enabled ? '#1976d2' : '#ccc' }}>
+                                <span style={{ ...s.toggleTrack, background: enabled ? '#1976d2' : 'var(--border-strong)' }}>
                                   <span style={{ ...s.toggleThumb, left: enabled ? '20px' : '2px' }} />
                                 </span>
                               </label>
@@ -298,27 +298,27 @@ export default function AssignReports() {
 
 const s = {
   page:         { padding:'32px' },
-  heading:      { fontSize:'22px', fontWeight:700, color:'#1a1a2e', marginBottom:'8px' },
-  sub:          { color:'#666', marginBottom:'20px' },
+  heading:      { fontSize:'22px', fontWeight:700, color:'var(--heading)', marginBottom:'8px' },
+  sub:          { color:'var(--text-3)', marginBottom:'20px' },
   clientHeader: { display:'flex', alignItems:'center', gap:'16px', marginBottom:'16px', flexWrap:'wrap' },
-  backBtn:      { padding:'8px 16px', background:'#f5f5f5', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600 },
-  clientInfo:   { flex:1, color:'#333', fontSize:'14px' },
+  backBtn:      { padding:'8px 16px', background:'var(--surface-muted)', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600 },
+  clientInfo:   { flex:1, color:'var(--text-body)', fontSize:'14px' },
   disableAllBtn:{ padding:'8px 16px', background:'#fce4ec', color:'#c62828', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600 },
   breadcrumb:   { marginBottom:'16px', fontSize:'14px' },
-  crumbLink:    { cursor:'pointer', color:'#1976d2', fontWeight:600 },
-  crumbCurrent: { color:'#333', fontWeight:600 },
-  sep:          { margin:'0 6px', color:'#bbb' },
-  loading:      { color:'#888' },
+  crumbLink:    { cursor:'pointer', color:'var(--link)', fontWeight:600 },
+  crumbCurrent: { color:'var(--text-body)', fontWeight:600 },
+  sep:          { margin:'0 6px', color:'var(--text-sep)' },
+  loading:      { color:'var(--text-muted)' },
   tableWrap:    { overflowX:'auto' },
-  table:        { width:'100%', borderCollapse:'collapse', background:'#fff', borderRadius:'10px', overflow:'hidden', boxShadow:'0 2px 10px rgba(0,0,0,0.08)' },
+  table:        { width:'100%', borderCollapse:'collapse', background:'var(--surface)', borderRadius:'10px', overflow:'hidden', boxShadow:'0 2px 10px rgba(0,0,0,0.08)' },
   th:           { padding:'12px 16px', background:'#1976d2', color:'#fff', textAlign:'left', fontSize:'13px', fontWeight:600 },
   thNum:        { width:'70px', textAlign:'center' },
-  td:           { padding:'12px 16px', fontSize:'13px', color:'#333', verticalAlign:'middle', textAlign:'left' },
-  tdNum:        { width:'70px', textAlign:'center', color:'#aaa', fontWeight:600 },
-  rowEven:      { background:'#fff' },
-  rowOdd:       { background:'#f9fafb' },
-  empty:        { padding:'24px', textAlign:'center', color:'#aaa' },
-  roleSelect:   { padding:'6px 10px', border:'1px solid #ddd', borderRadius:'6px', fontSize:'13px', minWidth:'120px' },
+  td:           { padding:'12px 16px', fontSize:'13px', color:'var(--text-body)', verticalAlign:'middle', textAlign:'left' },
+  tdNum:        { width:'70px', textAlign:'center', color:'var(--text-faint)', fontWeight:600 },
+  rowEven:      { background:'var(--surface)' },
+  rowOdd:       { background:'var(--surface-alt)' },
+  empty:        { padding:'24px', textAlign:'center', color:'var(--text-faint)' },
+  roleSelect:   { padding:'6px 10px', border:'1px solid var(--border)', borderRadius:'6px', fontSize:'13px', minWidth:'120px' },
   toggleWrap:   { cursor:'pointer', display:'inline-block' },
   toggleTrack:  { display:'inline-block', width:'44px', height:'24px', borderRadius:'12px', position:'relative', transition:'background 0.2s' },
   toggleThumb:  { position:'absolute', top:'2px', width:'20px', height:'20px', borderRadius:'50%', background:'#fff', boxShadow:'0 1px 4px rgba(0,0,0,0.2)', transition:'left 0.2s' },

@@ -7,6 +7,7 @@ const ctrl     = require('../controllers/authController');
 
 module.exports = (limiters = {}) => {
   router.post('/login', ...[limiters.login].filter(Boolean), validate(schemas.login), ctrl.login);
+  router.get('/profile', auth, ctrl.getProfile);
   router.put('/change-password', auth, validate(schemas.changePassword), ctrl.changePassword);
   return router;
 };

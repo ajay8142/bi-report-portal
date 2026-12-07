@@ -1,5 +1,8 @@
 const db          = require('../config/db');
 const reportEngine = require('../config/reportEngine');
+const bipDataModelService = require('../services/bipDataModelService');
+const reportingToolService = require('../services/reportingToolService');
+const restrictionEngine = require('../services/restrictionEngine');
 
 // Client requests must run against the engine tied to *that user's*
 // REPORT_SERVER (BIP Server / Profinch Report Server), not whichever
@@ -14,6 +17,55 @@ async function getUserReportServer(userId) {
 async function getBipForUser(userId) {
   const reportServer = await getUserReportServer(userId);
   return reportEngine.getServiceForServer(reportServer);
+}
+
+// Reshapes this app's own [{name, dataType, values: [...]}] param array
+// (finalParams — the report's real submitted parameters, e.g.
+// PM_BRANCH_CODE) into a flat {name: value} dict for the restricted-rows
+// call — mirrors ReportingTool's own _flatten_bip_params
+// (bip_compat_routes.py), which already does exactly this for its own
+// bip-compat parameter/run endpoints; multi-value parameters join as a
+// comma-separated string, matching execute_real_db_query's existing
+// comma-joined-value bind-exploding logic on the Python side (unchanged).
+function flattenBipParams(paramsList) {
+  const flat = {};
+  for (const p of paramsList || []) {
+    const values = p?.values || [];
+    if (!values.length) continue;
+    flat[p.name] = values.length === 1 ? values[0] : values.map(String).join(',');
+  }
+  return flat;
+}
+
+// "All" in a BIP parameter dropdown is sent as "*". BI Publisher's own data
+// engine replaces it before running the query — with every value of the
+// parameter's LOV (allValue="lov") or with NULL (allValue="null",
+// useNullForAll). The restricted path runs the SQL itself, so it must do the
+// same replacement; binding a literal '*' gave `col IN ('*')` → 0 rows
+// (confirmed live: Account Balance List, Account Type = All → empty PDF).
+// Uses BIP's own getReportParameters, so the expansion matches BIP exactly,
+// including LOVs that depend on other parameters (passed in as context).
+async function resolveAllValueParams(bip, oraclePath, finalParams, flatParams, flexcubeUserId) {
+  const isAll = (p) => (p?.values || []).some(v => String(v).trim() === '*');
+  const allParams = (finalParams || []).filter(isAll);
+  if (!allParams.length) return;
+  const context = (finalParams || []).filter(p => !isAll(p));
+  const defs = await bip.getReportParameters(oraclePath, context, flexcubeUserId);
+  for (const p of allParams) {
+    const def = defs.find(d => (d.name || '').toUpperCase() === (p.name || '').toUpperCase());
+    if (!def) {
+      throw new Error(`Parameter ${p.name} was sent as "All" but BI Publisher returned no definition for it — refusing to guess its values.`);
+    }
+    if (def.useNullForAll) {
+      flatParams[p.name] = null;
+    } else {
+      const vals = (def.values || []).map(String).filter(v => v !== '' && v !== '*');
+      if (!vals.length) {
+        throw new Error(`Parameter ${p.name} was sent as "All" but its value list is empty — refusing to guess its values.`);
+      }
+      flatParams[p.name] = vals.length === 1 ? vals[0] : vals.join(',');
+    }
+  }
 }
 
 // Extracts the client's IP, unwrapping the IPv6-mapped IPv4 prefix (::ffff:) Node adds
@@ -42,7 +94,15 @@ const CORE_BANKING_FILTERS = [
   { test: label => label.includes('BRANCH'), fn: 'PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_BRANCHES' },
   // PRODUCT_CODE is also scoped by the report's PM_MODULE parameter.
   { test: label => label.includes('PRODUCT'), fn: 'PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_PRODUCT_CODE', needsModule: true },
-  { test: label => label.includes('ACCOUNT') && label.includes('CLASS'), fn: 'PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES' },
+  // Matches the account-class CODE parameter only. "Account Class Type"
+  // (PM_AC_CLASS_TYPE — U/Y/S/N = Current/Deposit/Savings/Nostro) is a
+  // category OF account classes, not a class code: intersecting its values with
+  // the allowed class codes (CACCR, SAVST, ...) is always empty, which wiped the
+  // dropdown and made the frontend fall back to a free-text box
+  // (GenerateReport.jsx only renders a menu when lovLabels is non-empty).
+  // Row-level class restriction is still enforced in SQL at run time by
+  // restrictionEngine (ACCOUNT_CLASS dimension), independent of this filter.
+  { test: label => label.includes('ACCOUNT') && label.includes('CLASS') && !label.includes('TYPE'), fn: 'PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES' },
   { test: label => label.includes('GL') && label.includes('CODE'), fn: 'PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_GLS' },
 ];
 
@@ -114,9 +174,37 @@ async function applyCoreBankingFilter(userId, userRole, params) {
 // --- Resolve a report's .xdo object path ---
 // REPORT_PATH is stored as the catalog folder, e.g. "/Generic Reports/CASA/Dormant Accounts".
 // Ask BIP what the actual report object inside that folder is instead of guessing the file name.
-async function resolveOraclePath(bip, basePath) {
+async function resolveOraclePath(bip, basePath, flexcubeUserId = null) {
   if (basePath.endsWith('.xdo')) return basePath;
-  return bip.resolveReportObjectPath(basePath);
+  return bip.resolveReportObjectPath(basePath, flexcubeUserId);
+}
+
+// Finds the Data Model (.xdm) sibling of a resolved .xdo report object, the
+// same way resolveOraclePath finds the .xdo itself — a real report's folder
+// always has both (confirmed catalog-wide: a 637-report survey found 100%
+// coverage, 0 exceptions). Used to make restriction automatic for every real
+// report instead of needing each one hand-added to a config file — see
+// bipDataModelService.js/reportingToolService.js, already dataset/shape-
+// agnostic from the multi-dataset + nested-group work. Returns null if
+// genuinely absent (shouldn't happen) — the caller must then fail closed,
+// never silently run the report unrestricted.
+async function resolveDataModelPath(bip, oraclePath, flexcubeUserId = null) {
+  const folder = oraclePath.slice(0, oraclePath.lastIndexOf('/'));
+  const items = await bip.getFolderContents(folder, flexcubeUserId);
+  const match = items.find(i => i.absolutePath.toLowerCase().endsWith('.xdm'));
+  return match ? match.absolutePath : null;
+}
+
+// The real FCUBS/FLEXCUBE login for this app user (USERS.USER_NAME — see
+// adminController.createClient's validation against SMTB_USER) — forwarded
+// to ReportingTool's "BIP Free" engine so it can resolve THIS person's own
+// FLEXCUBE restrictions instead of the shared service account's (see
+// reportingToolService.js's authedRequest). Harmless/ignored when the
+// active engine is real BIP, which has its own separate restriction
+// mechanism baked into report parameters (PM_USER_ID/PM_ROLE_ID below).
+async function getFlexcubeUserId(userId) {
+  const result = await db.execute(`SELECT USER_NAME FROM USERS WHERE USER_ID = :userId`, { userId });
+  return result.rows[0]?.USER_NAME || null;
 }
 
 exports.getProfile = async (req, res) => {
@@ -140,7 +228,8 @@ exports.getModules = async (req, res) => {
   const assignedPaths = new Set(dbResult.rows.map(r => r.MODULE_PATH));
   if (!assignedPaths.size) return res.json({ success: true, data: [] });
   const bip = await getBipForUser(userId);
-  const allModules = await bip.getModules('/Generic Reports');
+  const flexcubeUserId = await getFlexcubeUserId(userId);
+  const allModules = await bip.getModules('/Generic Reports', flexcubeUserId);
   res.json({ success: true, data: allModules.filter(m => assignedPaths.has(m.absolutePath)) });
 };
 
@@ -160,7 +249,8 @@ exports.getReports = async (req, res) => {
   ]));
   if (!assignedMap.size) return res.json({ success: true, data: [] });
   const bip = await getBipForUser(userId);
-  const allReports = await bip.getReportsByModule(path);
+  const flexcubeUserId = await getFlexcubeUserId(userId);
+  const allReports = await bip.getReportsByModule(path, flexcubeUserId);
   const data = allReports
     .filter(r => assignedMap.has(r.absolutePath))
     .map(r => ({ ...r, ...assignedMap.get(r.absolutePath) }));
@@ -184,8 +274,9 @@ exports.getParameters = async (req, res) => {
 
   try {
     const bip = await getBipForUser(userId);
-    const oraclePath = await resolveOraclePath(bip, rawPath);
-    const params   = await bip.getReportParameters(oraclePath);
+    const flexcubeUserId = await getFlexcubeUserId(userId);
+    const oraclePath = await resolveOraclePath(bip, rawPath, flexcubeUserId);
+    const params   = await bip.getReportParameters(oraclePath, [], flexcubeUserId);
     const filtered = await applyCoreBankingFilter(userId, check.rows[0].USER_ROLE, params);
     res.json({ success: true, data: filtered });
   } catch (err) {
@@ -213,8 +304,9 @@ exports.refreshParameters = async (req, res) => {
 
   try {
     const bip = await getBipForUser(userId);
-    const oraclePath = await resolveOraclePath(bip, rawPath);
-    const params   = await bip.getReportParameters(oraclePath, currentParams);
+    const flexcubeUserId = await getFlexcubeUserId(userId);
+    const oraclePath = await resolveOraclePath(bip, rawPath, flexcubeUserId);
+    const params   = await bip.getReportParameters(oraclePath, currentParams, flexcubeUserId);
     const filtered = await applyCoreBankingFilter(userId, check.rows[0].USER_ROLE, params);
     res.json({ success: true, data: filtered });
   } catch (err) {
@@ -248,11 +340,20 @@ exports.runReport = async (req, res) => {
   const userRole = check.rows[0].USER_ROLE;
 
   try {
-    // 2. Resolve the actual .xdo report object for the Oracle SOAP Service
-    const oraclePath = await resolveOraclePath(bip, reportPath);
-
     const userResult = await db.execute(`SELECT USER_NAME, REPORT_LANGUAGE FROM USERS WHERE USER_ID = :userId`, { userId });
     const userName = userResult.rows[0]?.USER_NAME;
+
+    // Restrictions are resolved for THIS user's FLEXCUBE login, on BOTH
+    // engines (real BIP via restricted-rows, and the ReportingTool engine via
+    // X-Flexcube-User-Id). Without one, ReportingTool only sees the shared
+    // admin service account — which is exempt from all restrictions — so the
+    // user would get every row. Refuse instead.
+    if (!userName || !String(userName).trim()) {
+      throw new Error(`User ${userId} has no FLEXCUBE user name (USERS.USER_NAME) — refusing to run ${reportPath} without restrictions.`);
+    }
+
+    // 2. Resolve the actual .xdo report object for the Oracle SOAP Service
+    const oraclePath = await resolveOraclePath(bip, reportPath, userName);
     // Reports render in the language assigned to the user (USERS.REPORT_LANGUAGE), passed
     // in as a report parameter rather than an engine-level locale setting — resolved
     // server-side rather than trusting anything the client sent, so a tampered request
@@ -288,7 +389,7 @@ exports.runReport = async (req, res) => {
     let finalTemplateId = templateId || '';
     if (reportLanguage === 'AR') {
       try {
-        const def = await bip.getReportDefinition(oraclePath);
+        const def = await bip.getReportDefinition(oraclePath, userName);
         if (def?.defaultTemplateId) {
           finalTemplateId = `${def.defaultTemplateId}_AR`;
         }
@@ -297,13 +398,73 @@ exports.runReport = async (req, res) => {
       }
     }
 
-    const result = await bip.runReport({
-      reportAbsolutePath: oraclePath,
-      format, params: finalParams,
-      templateId: finalTemplateId,
-      timezone: timezone || 'Asia/Calcutta',
-      action,
-    });
+    // Automatic restriction for EVERY report now, resolved and applied
+    // entirely locally (restrictionValues.js/restrictionEngine.js — a port
+    // of ReportingTool's restriction_providers.py/sql_restrict.py), for
+    // whichever provider actually serves this report — real BI Publisher or
+    // ReportingTool's own native engine. Neither branch sends this report's
+    // SQL to ReportingTool for execution/restriction any more; ReportingTool
+    // is asked only to download the raw (unrestricted) definition it already
+    // owns, and, for its own native reports, to render the already-
+    // restricted rows we hand back — mirroring the real-BIP reportRawData
+    // trick exactly. Fails CLOSED throughout: no try/catch swallows an error
+    // in this chain, so any failure (no .xdm sibling found, an unsupported
+    // dataset/query shape, an Oracle execution error) propagates as a real
+    // error — never a silent fall-through to an unrestricted run.
+    let result;
+    if (typeof bip.downloadObject === 'function') {
+      // Real BI Publisher path.
+      const dataModelPath = await resolveDataModelPath(bip, oraclePath, userName);
+      if (!dataModelPath) {
+        throw new Error(`No Data Model (.xdm) found alongside report ${oraclePath} — refusing to run it unrestricted.`);
+      }
+      const datasets = await bipDataModelService.extractDatasets(dataModelPath);
+      const flatParams = flattenBipParams(finalParams);
+      await resolveAllValueParams(bip, oraclePath, finalParams, flatParams, userName);
+      // See restrictionEngine.js's own header comment for the one known
+      // scope gap (CTE/subquery-nested restriction targets aren't injected,
+      // only the outermost SELECT's WHERE is; and Oracle lexical-
+      // substitution SQL like `&PM_WHERE_CLAUSE` fails to parse and is
+      // refused rather than run unrestricted).
+      const rowsByDataset = await restrictionEngine.getRestrictedDatasets(datasets, flatParams, userName);
+      const datasetRows = datasets.map(ds => ({ name: ds.name, rows: rowsByDataset[ds.name] || [], groupNode: ds.groupNode }));
+      const reportRawData = bipDataModelService.buildDataDsXml(datasetRows);
+      result = await bip.runReport({
+        reportAbsolutePath: oraclePath,
+        format, params: finalParams,
+        templateId: finalTemplateId,
+        timezone: timezone || 'Asia/Calcutta',
+        action,
+        flexcubeUserId: userName,
+        reportRawData,
+      });
+    } else {
+      // ReportingTool-native ("reportingtool"/"BIP Free" engine) path.
+      // ReportingTool executes nothing of its own here — it only hands over
+      // this report's real, unrestricted query text (raw-definition), then
+      // later renders the rows we already restricted (render).
+      const flatParams = flattenBipParams(finalParams);
+      const rawDef = await reportingToolService.getRawDefinition(oraclePath, userName);
+      const nonSqlQueries = (rawDef.queries || []).filter((q) => q.sourceType && q.sourceType !== 'sql');
+      if (nonSqlQueries.length) {
+        throw new Error(
+          `Report has ${nonSqlQueries.length} stored-procedure-backed group(s) (${nonSqlQueries.map((q) => q.id).join(', ')}) — `
+          + 'the local restriction engine only supports plain-SQL groups; refusing to run it unrestricted.'
+        );
+      }
+      const sqlQueries = (rawDef.queries || []).filter((q) => q.sql && q.sql.trim());
+      const rowsByQuery = await restrictionEngine.getRestrictedDatasets(
+        sqlQueries.map((q) => ({ name: q.id, sql: q.sql })), flatParams, userName
+      );
+      const datasets = sqlQueries.map((q) => ({ name: q.id, rows: rowsByQuery[q.id] || [] }));
+      result = await reportingToolService.renderReport({
+        reportAbsolutePath: oraclePath,
+        format, params: flatParams,
+        templateId: finalTemplateId,
+        datasets,
+        flexcubeUserId: userName,
+      });
+    }
 
     const reportName = reportPath.split('/').pop(); // Use the clean path name for the report name
     const auditAction = action === 'preview' ? 'GENERATE' : 'PRINT';

@@ -38,7 +38,9 @@ export default function Login() {
   };
 
   return (
-    <div style={s.page}>
+    // Pinned to the light theme: the card is translucent white over a fixed
+    // dark gradient, so it must not pick up the dark theme's light-on-dark text.
+    <div style={s.page} data-theme="light">
       <div style={s.card}>
         <div style={s.logoWrap}>
           <img src={profinchLogo} alt="Profinch" style={s.logo} />
@@ -78,7 +80,7 @@ const s = {
   card:  { background:'rgba(255,255,255,0.95)', padding:'40px', borderRadius:'16px', boxShadow:'0 8px 40px rgba(0,0,0,0.4)', width:'100%', maxWidth:'400px', backdropFilter:'blur(8px)' },
   logoWrap: { textAlign:'center', marginBottom:'16px' },
   logo:     { height:'56px', objectFit:'contain' },
-  title:    { margin:'10px 0 0', fontSize:'22px', fontWeight:700, color:'#1a1a2e' },
+  title:    { margin:'10px 0 0', fontSize:'22px', fontWeight:700, color:'#1E3A5F' },
   sub:   { textAlign:'center', color:'#888', marginBottom:'28px', fontSize:'14px' },
   field: { marginBottom:'16px' },
   label: { display:'block', marginBottom:'6px', fontSize:'13px', fontWeight:600, color:'#333' },

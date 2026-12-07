@@ -186,7 +186,6 @@ function ParamField({ param, value, onChange }) {
           type="date"
           label={displayLabel}
           notched
-          sx={{ colorScheme: 'light' }}
           inputProps={{ max: '9999-12-31' }}
           value={value || ''}
           onChange={(e) => {
@@ -385,8 +384,8 @@ export default function GenerateReport() {
                   key={mod.absolutePath}
                   style={{ ...(i % 2 === 0 ? s.rowEven : s.rowOdd), cursor: 'pointer' }}
                   onClick={() => loadReports(mod)}
-                  onMouseEnter={e => e.currentTarget.style.background = '#e3f2fd'}
-                  onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? '#fff' : '#f9fafb'}
+                  onMouseEnter={e => e.currentTarget.style.background = 'var(--row-hover)'}
+                  onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? 'var(--surface)' : 'var(--surface-alt)'}
                 >
                   <td style={{ ...s.td, ...s.tdNum }}>{i + 1}</td>
                   <td style={s.td}>📂 {mod.displayName}</td>
@@ -415,8 +414,8 @@ export default function GenerateReport() {
                   key={r.absolutePath}
                   style={{ ...(i % 2 === 0 ? s.rowEven : s.rowOdd), cursor: 'pointer' }}
                   onClick={() => loadParams(r)}
-                  onMouseEnter={e => e.currentTarget.style.background = '#e3f2fd'}
-                  onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? '#fff' : '#f9fafb'}
+                  onMouseEnter={e => e.currentTarget.style.background = 'var(--row-hover)'}
+                  onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? 'var(--surface)' : 'var(--surface-alt)'}
                 >
                   <td style={{ ...s.td, ...s.tdNum }}>{i + 1}</td>
                   <td style={s.td}>📄 {r.displayName}</td>
@@ -450,7 +449,7 @@ export default function GenerateReport() {
           </div>
 
           {/* Output Options Panel */}
-          <div style={{ ...s.panel, background: '#f9fafb', marginTop: '16px' }}>
+          <div style={{ ...s.panel, background: 'var(--surface-alt)', marginTop: '16px' }}>
             <h3 style={s.panelTitle}>{t('output_options')}</h3>
             <div style={s.outputRow}>
               <div style={s.outputField}>
@@ -507,30 +506,30 @@ export default function GenerateReport() {
 
 const s = {
   page:       { padding: '32px' },
-  heading:    { fontSize: '22px', fontWeight: 700, color: '#1a1a2e', marginBottom: '8px', textAlign: 'center' },
+  heading:    { fontSize: '22px', fontWeight: 700, color: 'var(--heading)', marginBottom: '8px', textAlign: 'center' },
   breadcrumb: { marginBottom: '16px', fontSize: '14px' },
-  crumbLink:  { cursor: 'pointer', color: '#1976d2', fontWeight: 600 },
-  crumbCurrent:{ color: '#333', fontWeight: 600 },
-  sep:        { margin: '0 6px', color: '#bbb' },
-  loading:    { color: '#888' },
+  crumbLink:  { cursor: 'pointer', color: 'var(--link)', fontWeight: 600 },
+  crumbCurrent:{ color: 'var(--text-body)', fontWeight: 600 },
+  sep:        { margin: '0 6px', color: 'var(--text-sep)' },
+  loading:    { color: 'var(--text-muted)' },
   tableWrap:  { overflowX: 'auto' },
-  table:      { width: '100%', borderCollapse: 'collapse', background: '#fff', borderRadius: '10px', overflow: 'hidden', boxShadow: '0 2px 10px rgba(0,0,0,0.08)' },
+  table:      { width: '100%', borderCollapse: 'collapse', background: 'var(--surface)', borderRadius: '10px', overflow: 'hidden', boxShadow: '0 2px 10px rgba(0,0,0,0.08)' },
   th:         { padding: '12px 16px', background: '#1976d2', color: '#fff', textAlign: 'left', fontSize: '13px', fontWeight: 600 },
   thNum:      { width: '70px', textAlign: 'center' },
-  td:         { padding: '12px 16px', fontSize: '13px', color: '#333', verticalAlign: 'middle' , textAlign: 'left'},
-  tdNum:      { width: '70px', textAlign: 'center', color: '#aaa', fontWeight: 600 },
-  rowEven:    { background: '#fff' },
-  rowOdd:     { background: '#f9fafb' },
-  empty:      { padding: '24px', textAlign: 'center', color: '#aaa' },
-  panel:      { background: '#fff', borderRadius: '10px', boxShadow: '0 2px 10px rgba(0,0,0,0.08)', padding: '24px' },
-  panelTitle: { fontSize: '15px', fontWeight: 700, color: '#1a1a2e', marginBottom: '20px', textAlign: 'center' },
+  td:         { padding: '12px 16px', fontSize: '13px', color: 'var(--text-body)', verticalAlign: 'middle' , textAlign: 'left'},
+  tdNum:      { width: '70px', textAlign: 'center', color: 'var(--text-faint)', fontWeight: 600 },
+  rowEven:    { background: 'var(--surface)' },
+  rowOdd:     { background: 'var(--surface-alt)' },
+  empty:      { padding: '24px', textAlign: 'center', color: 'var(--text-faint)' },
+  panel:      { background: 'var(--surface)', borderRadius: '10px', boxShadow: '0 2px 10px rgba(0,0,0,0.08)', padding: '24px' },
+  panelTitle: { fontSize: '15px', fontWeight: 700, color: 'var(--heading)', marginBottom: '20px', textAlign: 'center' },
   paramGrid:  { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '20px' },
   paramCell:  { minWidth: 0 },
   outputRow:  { display: 'flex', gap: '24px', flexWrap: 'wrap', justifyContent: 'center', marginBottom: '20px' },
   outputField:{ display: 'flex', flexDirection: 'column', gap: '6px', minWidth: '200px' },
-  label:      { fontSize: '13px', fontWeight: 600, color: '#555' },
-  select:     { padding: '10px 14px', borderRadius: '8px', border: '1px solid #ccc', fontSize: '14px', color: '#333', background: '#fff', cursor: 'pointer' },
-  staticValue:{ padding: '10px 14px', borderRadius: '8px', border: '1px solid #eee', fontSize: '14px', color: '#333', background: '#f0f2f5' },
+  label:      { fontSize: '13px', fontWeight: 600, color: 'var(--text-2)' },
+  select:     { padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-strong)', fontSize: '14px', color: 'var(--text-body)', background: 'var(--surface)', cursor: 'pointer' },
+  staticValue:{ padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-soft)', fontSize: '14px', color: 'var(--text-body)', background: 'var(--page-bg)' },
   runWrap:    { display: 'flex', justifyContent: 'center' },
   runBtn:     { padding: '12px 36px', background: '#1976d2', color: '#fff', border: 'none', borderRadius: '8px', fontSize: '15px', fontWeight: 700, cursor: 'pointer' },
 };
