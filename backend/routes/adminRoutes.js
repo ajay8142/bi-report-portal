@@ -20,14 +20,13 @@ router.put('/clients/:id',                       validate(schemas.updateClient),
 router.delete('/clients/:id',                    validate(schemas.idParams),             ctrl.deleteClient);
 router.get('/assignments/:clientId',             validate(schemas.clientIdParams),       ctrl.getAssignments);
 router.get('/history/:clientId',                 validate(schemas.clientIdParams),       ctrl.getClientHistory);
+// Debug traces stored with audit-log entries (see clientController.runReport).
+router.get('/traces/:logId',                     validate(schemas.logIdParams),          ctrl.getTrace);
+router.get('/traces/:logId/pdf',                 validate(schemas.logIdParams),          ctrl.downloadTracePdf);
 router.get('/roles/:clientId',                   validate(schemas.clientIdParams),       ctrl.getUserRoles);
 router.post('/assignments',                      validate(schemas.toggleAssignment),     ctrl.toggleAssignment);
 router.put('/assignments/flag',                  validate(schemas.setAssignmentFlag),    ctrl.setAssignmentFlag);
 router.put('/assignments/:clientId/disable-all', validate(schemas.clientIdParams),       ctrl.disableAllAssignments);
-
-// Report Finder (semantic search) — proxied to the Python search service.
-router.get('/report-search',                     validate(schemas.searchReports),        ctrl.searchReports);
-router.get('/report-search/:id',                 validate(schemas.reportSearchIdParams), ctrl.getReportSearchDetail);
 
 // Branch access
 router.get('/access/branches',                     ctrl.getBranches);

@@ -183,8 +183,26 @@
   "lang_name_vi": "Tiếng Việt",
   "lang_name_am": "Tiếng Amharic",
 
+  "menu_profile": "Hồ sơ",
   "theme_appearance": "Giao diện",
   "theme_appearance_desc": "Chọn giao diện của cổng thông tin trên thiết bị này.",
   "theme_light": "Sáng",
-  "theme_dark": "Tối"
+  "theme_dark": "Tối",
+  "debug_label": "Gỡ lỗi",
+  "debug_disabled": "Tắt",
+  "debug_enabled": "Bật",
+  "trace_view": "Xem nhật ký",
+  "trace_download": "Tải xuống PDF",
+  "toast_trace_failed": "Không thể tải nhật ký.",
+  "toast_trace_downloaded": "Đã tải xuống PDF nhật ký.",
+  "col_trace": "Nhật ký gỡ lỗi",
+  "toast_trace_missing": "Không có nhật ký nào được lưu cho mục này.",
+  "action_debug_enable": "Bật gỡ lỗi",
+  "action_debug_disable": "Tắt gỡ lỗi",
+  "toast_debug_on": "Đã bật gỡ lỗi cho người dùng này",
+  "toast_debug_off": "Đã tắt gỡ lỗi cho người dùng này",
+  "action_generate_failed": "Tạo thất bại",
+  "action_print_failed": "In thất bại",
+  "sub_click_user_details": "Nhấp vào tên để xem chi tiết và thao tác của người dùng.",
+  "warn_fill_mandatory": "Vui lòng nhập giá trị cho: {{fields}}"
 }

@@ -57,6 +57,7 @@ module.exports = {
       user_name: Joi.string().trim().min(1),
       is_active: Joi.number().valid(0, 1), // frontend sends 0/1, not true/false — see Clients.jsx
       report_language: reportLanguage,
+      debug_enabled: Joi.number().valid(0, 1), // 1 = trace every report this user runs
     }).min(1), // at least one field to update
   },
 
@@ -68,6 +69,11 @@ module.exports = {
   // :clientId — used by getAssignments/getClientHistory/getUserRoles/disableAllAssignments.
   clientIdParams: {
     params: Joi.object({ clientId: idParam }),
+  },
+
+  // :logId — an AUDIT_LOGS.LOG_ID, used by getTrace/downloadTracePdf.
+  logIdParams: {
+    params: Joi.object({ logId: idParam }),
   },
 
   toggleAssignment: {
@@ -104,18 +110,5 @@ module.exports = {
       // just needs to be a non-empty string at this layer.
       code: Joi.string().min(1).required(),
     }),
-  },
-
-  searchReports: {
-    query: Joi.object({
-      q: Joi.string().trim().min(1).required(),
-      top_k: Joi.number().integer().min(1).max(50).optional(),
-    }),
-  },
-
-  // :id — a Chroma document id from the /report-search results, used to fetch
-  // one report's full metadata.
-  reportSearchIdParams: {
-    params: Joi.object({ id: Joi.string().trim().min(1).required() }),
   },
 };

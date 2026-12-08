@@ -183,8 +183,26 @@
   "lang_name_vi": "Вьетнамский",
   "lang_name_am": "Амхарский",
 
+  "menu_profile": "Профиль",
   "theme_appearance": "Оформление",
   "theme_appearance_desc": "Выберите оформление портала на этом устройстве.",
   "theme_light": "Светлая",
-  "theme_dark": "Тёмная"
+  "theme_dark": "Тёмная",
+  "debug_label": "Отладка",
+  "debug_disabled": "Выключена",
+  "debug_enabled": "Включена",
+  "trace_view": "Открыть трассировку",
+  "trace_download": "Скачать PDF",
+  "toast_trace_failed": "Не удалось загрузить трассировку.",
+  "toast_trace_downloaded": "PDF трассировки скачан.",
+  "col_trace": "Трассировка",
+  "toast_trace_missing": "Для этой записи трассировка не сохранена.",
+  "action_debug_enable": "Включить отладку",
+  "action_debug_disable": "Отключить отладку",
+  "toast_debug_on": "Отладка включена для этого пользователя",
+  "toast_debug_off": "Отладка отключена для этого пользователя",
+  "action_generate_failed": "Ошибка создания",
+  "action_print_failed": "Ошибка печати",
+  "sub_click_user_details": "Нажмите на имя, чтобы увидеть сведения и действия пользователя.",
+  "warn_fill_mandatory": "Пожалуйста, заполните значение: {{fields}}"
 }

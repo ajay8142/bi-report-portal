@@ -2,42 +2,15 @@ import { useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { useTheme } from '../../context/ThemeContext';
 import api from '../../api/axiosInstance';
 import toast from 'react-hot-toast';
 
 // Shared by the admin (/admin/profile) and user (/client/profile) layouts.
-
-const THEME_OPTIONS = [
-  { value: 'light', icon: '☀️', key: 'theme_light' },
-  { value: 'dark',  icon: '🌙', key: 'theme_dark'  },
-];
-
-// What each option looks like, drawn with fixed colours (not theme variables) so
-// every tile always depicts its own theme. Values mirror theme.css.
-const PREVIEW_COLORS = {
-  light: { nav: '#1E3A5F', page: '#f0f2f5', surface: '#ffffff' },
-  dark:  { nav: '#0F2439', page: '#0B1623', surface: '#13263B' },
-};
-
-function ThemePreview({ variant }) {
-  const c = PREVIEW_COLORS[variant];
-  return (
-    <span style={{ ...s.preview, background: c.page }} aria-hidden="true">
-      <span style={{ ...s.previewNav, background: c.nav }}>
-        <span style={{ ...s.previewDash, width: '18px', background: '#FFFFFF', boxShadow: '0 3px 0 #63B3ED' }} />
-        <span style={{ ...s.previewDash, background: '#A0AEC0' }} />
-        <span style={{ ...s.previewDash, background: '#A0AEC0' }} />
-      </span>
-      <span style={{ ...s.previewCard, background: c.surface }} />
-    </span>
-  );
-}
+// The light/dark Appearance setting lives in the navbar's user menu (Topbar.jsx).
 
 export default function Profile() {
   const { logout, updateUser } = useAuth();
   const { t } = useLanguage();
-  const { theme, setTheme } = useTheme();
   const [profile, setProfile] = useState(null);
   const [showPwd, setShowPwd] = useState(false);
   const { register, handleSubmit, reset, formState: { errors } } = useForm();
@@ -110,32 +83,6 @@ export default function Profile() {
         </div>
       </div>
 
-      <div style={s.formCard}>
-        <h3 style={s.formTitle}>{t('theme_appearance')}</h3>
-        <p style={s.themeHint}>{t('theme_appearance_desc')}</p>
-        <div role="radiogroup" aria-label={t('theme_appearance')} style={s.themeRow}>
-          {THEME_OPTIONS.map(opt => {
-            const active = theme === opt.value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                onClick={() => setTheme(opt.value)}
-                style={{ ...s.themeOpt, ...(active ? s.themeOptActive : null) }}
-              >
-                <ThemePreview variant={opt.value} />
-                <span style={s.themeLabel}>
-                  <span>{opt.icon} {t(opt.key)}</span>
-                  {active && <span style={s.themeCheck}>✓</span>}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
       {showPwd && (
         <div style={s.formCard}>
           <h3 style={s.formTitle}>{t('change_password')}</h3>
@@ -190,16 +137,4 @@ const s = {
   input:     { width:'100%', padding:'10px 12px', border:'1px solid var(--border)', borderRadius:'8px', fontSize:'14px', boxSizing:'border-box' },
   err:       { color:'#e53935', fontSize:'12px', marginTop:'4px', display:'block' },
   submitBtn: { padding:'10px 24px', background:'#1976d2', color:'#fff', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600 },
-
-  // Appearance
-  themeHint: { margin:'-8px 0 16px', fontSize:'13px', color:'var(--text-muted)' },
-  themeRow:  { display:'flex', gap:'16px', flexWrap:'wrap' },
-  themeOpt:  { flex:'1', minWidth:'180px', display:'flex', flexDirection:'column', gap:'10px', padding:'10px', background:'var(--surface)', border:'2px solid var(--border)', borderRadius:'12px', cursor:'pointer', color:'var(--text-body)', fontSize:'14px', fontWeight:600, textAlign:'start' },
-  themeOptActive: { borderColor:'var(--link)', boxShadow:'0 0 0 3px rgba(99,179,237,0.28)' },
-  themeLabel:{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:'8px', padding:'0 4px 2px' },
-  themeCheck:{ color:'var(--link)', fontWeight:800 },
-  preview:   { display:'block', height:'68px', borderRadius:'8px', overflow:'hidden', border:'1px solid rgba(128,128,128,0.35)' },
-  previewNav:{ display:'flex', alignItems:'center', gap:'6px', height:'16px', padding:'0 8px' },
-  previewDash:{ display:'block', width:'14px', height:'4px', borderRadius:'2px' },
-  previewCard:{ display:'block', margin:'9px 8px 0', height:'28px', borderRadius:'4px' },
 };

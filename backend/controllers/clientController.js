@@ -1,8 +1,11 @@
+const oracledb    = require('oracledb');
 const db          = require('../config/db');
 const reportEngine = require('../config/reportEngine');
 const bipDataModelService = require('../services/bipDataModelService');
 const reportingToolService = require('../services/reportingToolService');
 const restrictionEngine = require('../services/restrictionEngine');
+const trace = require('../services/traceService');
+const { RETENTION_DAYS, WITHIN_RETENTION } = require('../services/logRetention');
 
 // Client requests must run against the engine tied to *that user's*
 // REPORT_SERVER (BIP Server / Profinch Report Server), not whichever
@@ -43,14 +46,25 @@ function flattenBipParams(paramsList) {
 // useNullForAll). The restricted path runs the SQL itself, so it must do the
 // same replacement; binding a literal '*' gave `col IN ('*')` → 0 rows
 // (confirmed live: Account Balance List, Account Type = All → empty PDF).
-// Uses BIP's own getReportParameters, so the expansion matches BIP exactly,
-// including LOVs that depend on other parameters (passed in as context).
-async function resolveAllValueParams(bip, oraclePath, finalParams, flatParams, flexcubeUserId) {
+// Uses the engine's own getReportParameters, so the expansion matches it
+// exactly, including LOVs that depend on other parameters (passed in as
+// context). Engine-agnostic: both runReportImpl branches (real BIP and
+// ReportingTool) call it, since both run the SQL here and neither understands
+// a literal '*' bind.
+//
+// `narrowDefs` (optional) post-processes the fetched definitions before "All"
+// is expanded. The run path passes the same core-banking filter the dropdown
+// was built with, so "All" means exactly the values the user could pick —
+// and still works for a parameter (e.g. GL_CODE) whose LOV the engine returns
+// empty, where the dropdown is built from the user's allowed values instead.
+// Row-level restriction in restrictionEngine is enforced regardless.
+async function resolveAllValueParams(bip, oraclePath, finalParams, flatParams, flexcubeUserId, narrowDefs = null) {
   const isAll = (p) => (p?.values || []).some(v => String(v).trim() === '*');
   const allParams = (finalParams || []).filter(isAll);
   if (!allParams.length) return;
   const context = (finalParams || []).filter(p => !isAll(p));
-  const defs = await bip.getReportParameters(oraclePath, context, flexcubeUserId);
+  let defs = await bip.getReportParameters(oraclePath, context, flexcubeUserId);
+  if (narrowDefs) defs = await narrowDefs(defs);
   for (const p of allParams) {
     const def = defs.find(d => (d.name || '').toUpperCase() === (p.name || '').toUpperCase());
     if (!def) {
@@ -66,6 +80,55 @@ async function resolveAllValueParams(bip, oraclePath, finalParams, flatParams, f
       flatParams[p.name] = vals.length === 1 ? vals[0] : vals.join(',');
     }
   }
+}
+
+// Parameters the server always sets itself, replacing whatever the browser sent.
+const SERVER_SET_PARAMS = ['REPORT_LANGUAGE', 'PM_USER_ID', 'PM_ROLE_ID'];
+
+// Flattens the run's parameters into the {name: value} binds the SQL is run
+// with, expands every "All" (resolveAllValueParams), and records the result in
+// the debug trace — both as a timeline step and as the parameter evidence the
+// trace PDF lists (what the browser sent vs. what the query was bound with).
+//
+// Returns { flatParams, sqlBinds }. flatParams still carries "All" as '*': that
+// is what a report layout is rendered with, same as the BIP path hands BIP the
+// original '*'. sqlBinds is the same set with every "All" expanded — what the
+// SQL is bound with, since a literal '*' bind matched nothing (empty report).
+async function prepareSqlBinds({ bip, oraclePath, finalParams, submitted, userName, narrowDefs, receivedAtMs }) {
+  const flatParams = flattenBipParams(finalParams);
+  const sqlBinds = { ...flatParams };
+  const resolveStartedMs = Date.now();
+  await resolveAllValueParams(bip, oraclePath, finalParams, sqlBinds, userName, narrowDefs);
+  const resolveMs = Date.now() - resolveStartedMs;
+
+  const expandedFromAll = Object.keys(sqlBinds).filter((k) => flatParams[k] !== sqlBinds[k]);
+  trace.step('params', 'Bind values passed to the SQL (report parameters, flattened)', () => ({
+    note: 'Multi-value parameters are joined with commas; an "All" selection (*) is expanded to the full list of values, or NULL',
+    binds: sqlBinds,
+    expandedFromAll,
+  }));
+  trace.evidence('parameters', () => {
+    const sentBy = new Map((submitted || []).map((p) => [String(p?.name || '').toUpperCase(), p]));
+    return {
+      at: new Date(receivedAtMs).toISOString(),
+      resolveMs, // time spent expanding "All" selections (an engine round trip), 0 if none
+      items: (finalParams || []).map((p) => {
+        const key = String(p.name || '').toUpperCase();
+        const browser = sentBy.get(key);
+        const used = sqlBinds[p.name];
+        return {
+          name: p.name,
+          sentByBrowser: browser ? (browser.values || []) : null, // null: the browser did not send it (server added it)
+          finalValues: p.values || [],
+          setByServer: SERVER_SET_PARAMS.includes(key),
+          expandedFromAll: expandedFromAll.includes(p.name),
+          usedInQuery: used,
+          usedInQueryCount: typeof used === 'string' ? used.split(',').length : (used == null ? 0 : 1),
+        };
+      }),
+    };
+  });
+  return { flatParams, sqlBinds };
 }
 
 // Extracts the client's IP, unwrapping the IPv6-mapped IPv4 prefix (::ffff:) Node adds
@@ -315,14 +378,32 @@ exports.refreshParameters = async (req, res) => {
   }
 };
 
-exports.runReport = async (req, res) => {
+// The report run itself. exports.runReport (below) wraps it so a run is
+// debug-traced when an admin has turned Debug on for the user; every trace.*
+// call in here is a no-op otherwise.
+async function runReportImpl(req, res) {
   const { reportPath, format, params, templateId, timezone, action, clientIp } = req.body;
   const userId = req.user.userId;
+  const receivedAtMs = Date.now(); // when the browser's request arrived (trace evidence)
+
+  trace.step('request', 'Report run requested by the browser', () => ({
+    reportPath, format, action, templateId, timezone,
+    clientIpReportedByBrowser: clientIp,
+    submittedParameters: params,
+  }));
 
   if (!reportPath || !format)
     return res.status(400).json({ success: false, message: 'reportPath and format are required' });
 
   const bip = await getBipForUser(userId);
+  const engineName = typeof bip.downloadObject === 'function'
+    ? 'BI Publisher (SOAP) — "BIP Server"'
+    : 'ReportingTool (REST) — "Profinch Report Server"';
+  trace.annotate({ engine: engineName });
+  trace.step('engine', 'Chose the report engine from the user\'s REPORT_SERVER', {
+    engine: engineName,
+    note: 'Always the engine tied to this user, not the one an admin currently has selected in the navbar',
+  });
 
   if (!bip.SUPPORTED_FORMATS.includes(format.toLowerCase()))
     return res.status(400).json({ success: false, message: `Allowed formats: ${bip.SUPPORTED_FORMATS.join(', ')}` });
@@ -338,6 +419,7 @@ exports.runReport = async (req, res) => {
     return res.status(403).json({ success: false, message: 'Access denied to this report' });
 
   const userRole = check.rows[0].USER_ROLE;
+  trace.step('engine', 'Access check passed — this report is assigned and enabled for the user', { assignmentRole: userRole });
 
   try {
     const userResult = await db.execute(`SELECT USER_NAME, REPORT_LANGUAGE FROM USERS WHERE USER_ID = :userId`, { userId });
@@ -359,6 +441,15 @@ exports.runReport = async (req, res) => {
     // server-side rather than trusting anything the client sent, so a tampered request
     // can't generate a report in a language the user isn't assigned.
     const reportLanguage = (userResult.rows[0]?.REPORT_LANGUAGE || 'EN').toUpperCase();
+    trace.annotate({ flexcubeUser: userName, assignmentRole: userRole, reportLanguage });
+    trace.step('params', 'Resolved who the report runs as', {
+      flexcubeUser: userName,
+      assignmentRole: userRole,
+      reportLanguage,
+      note: 'Taken from the database, never from the request, so they cannot be tampered with from the browser',
+      requestedReportPath: reportPath,
+      resolvedReportObject: oraclePath,
+    });
 
     let finalParams = params || [];
     {
@@ -382,6 +473,14 @@ exports.runReport = async (req, res) => {
         ? finalParams.map((p, i) => i === roleIdx ? { ...p, values: [userRole] } : p)
         : [...finalParams, pmRoleIdParam];
     }
+    trace.step('params', 'Final report parameters (after server-side overrides)', () => ({
+      note: 'REPORT_LANGUAGE, PM_USER_ID and PM_ROLE_ID are always set by the server, replacing anything the browser sent',
+      parameters: finalParams.map((p) => ({
+        name: p.name,
+        values: p.values,
+        setByServer: ['REPORT_LANGUAGE', 'PM_USER_ID', 'PM_ROLE_ID'].includes((p.name || '').toUpperCase()),
+      })),
+    }));
 
     // Arabic reports don't use the report's default template directly — BIP holds a
     // separate "<defaultTemplateId>_AR" template for them, so look up the default
@@ -397,6 +496,11 @@ exports.runReport = async (req, res) => {
         console.error('🚨 Arabic Template Resolve Error:', err.message);
       }
     }
+    trace.step('engine', 'Chose the report template', {
+      requestedTemplate: templateId || '(none — the report\'s default)',
+      finalTemplate: finalTemplateId || '(the report\'s default)',
+      reason: reportLanguage === 'AR' ? 'Arabic users get the report\'s "<default template>_AR" layout' : 'Report language is not Arabic, so the default layout is used',
+    });
 
     // Automatic restriction for EVERY report, resolved and applied by this
     // portal itself (restrictionValues.js + restrictionEngine.js), for
@@ -410,6 +514,10 @@ exports.runReport = async (req, res) => {
     // so any failure (no .xdm sibling found, SQL the engine can't safely
     // restrict, an Oracle error) propagates as a real error — never a silent
     // fall-through to an unrestricted run.
+    // "All" expands to the same values the user's dropdown offered (see
+    // resolveAllValueParams).
+    const narrowToAllowed = (defs) => applyCoreBankingFilter(userId, userRole, defs);
+
     let result;
     if (typeof bip.downloadObject === 'function') {
       // Real BI Publisher path.
@@ -417,12 +525,33 @@ exports.runReport = async (req, res) => {
       if (!dataModelPath) {
         throw new Error(`No Data Model (.xdm) found alongside report ${oraclePath} — refusing to run it unrestricted.`);
       }
+      trace.step('engine', 'Real BI Publisher path: the report\'s own SQL is fetched, restricted and run by this portal', {
+        reportObject: oraclePath,
+        dataModel: dataModelPath,
+        how: 'The report\'s Data Model (.xdm) is downloaded from the BI Publisher catalog, its dataset SQL is extracted, restricted and executed '
+          + 'against FLEXCUBE here, and BI Publisher then only renders the layout over the rows we hand it (reportRawData).',
+      });
       const datasets = await bipDataModelService.extractDatasets(dataModelPath);
-      const flatParams = flattenBipParams(finalParams);
-      await resolveAllValueParams(bip, oraclePath, finalParams, flatParams, userName);
-      const rowsByDataset = await restrictionEngine.getRestrictedDatasets(datasets, flatParams, userName);
+      trace.step('restriction', 'Extracted the report\'s dataset SQL from its Data Model', () => ({
+        dataModel: dataModelPath,
+        datasetCount: datasets.length,
+        datasets: datasets.map((d) => ({
+          name: d.name,
+          sql: d.sql,
+          outputGroup: d.groupNode ? d.groupNode.name : '(none — rows are emitted as flat ROWSET/ROW)',
+        })),
+      }));
+      const { sqlBinds } = await prepareSqlBinds({
+        bip, oraclePath, finalParams, submitted: params, userName, narrowDefs: narrowToAllowed, receivedAtMs,
+      });
+      const rowsByDataset = await restrictionEngine.getRestrictedDatasets(datasets, sqlBinds, userName);
       const datasetRows = datasets.map(ds => ({ name: ds.name, rows: rowsByDataset[ds.name] || [], groupNode: ds.groupNode }));
       const reportRawData = bipDataModelService.buildDataDsXml(datasetRows);
+      trace.step('restriction', 'Rebuilt the restricted rows as BI Publisher dataset XML (reportRawData)', () => ({
+        rowsPerDataset: Object.fromEntries(datasetRows.map((d) => [d.name, d.rows.length])),
+        xmlCharacters: reportRawData.length,
+        structure: trace.maskXmlText(reportRawData).slice(0, 1500), // element names only; row values are never recorded
+      }));
       result = await bip.runReport({
         reportAbsolutePath: oraclePath,
         format, params: finalParams,
@@ -437,8 +566,18 @@ exports.runReport = async (req, res) => {
       // ReportingTool executes nothing of its own here — it only hands over
       // this report's real, unrestricted query text (raw-definition), then
       // later renders the rows we already restricted (render).
-      const flatParams = flattenBipParams(finalParams);
+      trace.step('engine', 'ReportingTool path: the report\'s own SQL is fetched, restricted and run by this portal', {
+        reportObject: oraclePath,
+        how: 'ReportingTool only hands over the report\'s raw (unrestricted) query text and later renders the rows this portal restricted and fetched.',
+      });
+      const { flatParams, sqlBinds } = await prepareSqlBinds({
+        bip, oraclePath, finalParams, submitted: params, userName, narrowDefs: narrowToAllowed, receivedAtMs,
+      });
       const rawDef = await reportingToolService.getRawDefinition(oraclePath, userName);
+      trace.step('restriction', 'Fetched the report\'s raw (unrestricted) queries from ReportingTool', () => ({
+        queryCount: (rawDef.queries || []).length,
+        queries: (rawDef.queries || []).map((q) => ({ name: q.id, sourceType: q.sourceType || 'sql', sql: q.sql })),
+      }));
       const nonSqlQueries = (rawDef.queries || []).filter((q) => q.sourceType && q.sourceType !== 'sql');
       if (nonSqlQueries.length) {
         throw new Error(
@@ -448,7 +587,7 @@ exports.runReport = async (req, res) => {
       }
       const sqlQueries = (rawDef.queries || []).filter((q) => q.sql && q.sql.trim());
       const rowsByQuery = await restrictionEngine.getRestrictedDatasets(
-        sqlQueries.map((q) => ({ name: q.id, sql: q.sql })), flatParams, userName
+        sqlQueries.map((q) => ({ name: q.id, sql: q.sql })), sqlBinds, userName
       );
       const datasets = sqlQueries.map((q) => ({ name: q.id, rows: rowsByQuery[q.id] || [] }));
       result = await reportingToolService.renderReport({
@@ -460,17 +599,35 @@ exports.runReport = async (req, res) => {
       });
     }
 
+    trace.step('result', 'The engine returned the finished report', {
+      contentType: result.contentType,
+      fileExtension: result.ext,
+      sizeBytes: result.buffer.length,
+    });
+
     const reportName = reportPath.split('/').pop(); // Use the clean path name for the report name
     const auditAction = action === 'preview' ? 'GENERATE' : 'PRINT';
-    await db.execute(
+    const audit = await db.execute(
       `INSERT INTO AUDIT_LOGS (USER_ID, REPORT_NAME, ACTION, FORMAT, IP_ADDRESS)
-       VALUES (:userId, :reportName, :action, :format, :ipAddress)`,
-      { userId, reportName, action: auditAction, format: format.toUpperCase(), ipAddress: resolveClientIp(req, clientIp) }
+       VALUES (:userId, :reportName, :action, :format, :ipAddress)
+       RETURNING LOG_ID INTO :logId`,
+      {
+        userId, reportName, action: auditAction, format: format.toUpperCase(), ipAddress: resolveClientIp(req, clientIp),
+        logId: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER },
+      }
     );
+    req.auditLogId = audit.outBinds.logId[0]; // lets runReport attach the debug trace to this row
 
     const disposition = action === 'preview' ? 'inline' : 'attachment';
     const filename = oraclePath.split('/').pop().replace('.xdo', '') + result.ext;
     
+    trace.step('result', 'Sending the report to the browser', {
+      filename,
+      contentDisposition: disposition,
+      contentType: result.contentType,
+      sizeBytes: result.buffer.length,
+      auditLogged: `${auditAction} ${format.toUpperCase()}`,
+    });
     res.set('Content-Type', result.contentType);
     res.set('Content-Disposition', `${disposition}; filename="${filename}"`);
     res.set('Content-Length', result.buffer.length);
@@ -480,7 +637,76 @@ exports.runReport = async (req, res) => {
       ? (Buffer.isBuffer(err.response.data) ? err.response.data.toString('utf8') : JSON.stringify(err.response.data))
       : null;
     console.error("🚨 Run Report Error:", err.message, upstreamDetail ? `— upstream: ${upstreamDetail}` : '');
+    trace.fail(err, 'Report run failed');
     res.status(500).json({ success: false, message: 'Failed to run report' });
+  }
+}
+
+// Whether an admin has switched Debug on for this user (USERS.DEBUG_ENABLED).
+// Read from the database on every run, never from the request, so the browser
+// cannot turn tracing on or off for itself and a change takes effect at once.
+async function isDebugEnabled(userId) {
+  const result = await db.execute(`SELECT DEBUG_ENABLED FROM USERS WHERE USER_ID = :userId`, { userId });
+  return Number(result.rows[0]?.DEBUG_ENABLED) === 1;
+}
+
+// Saves a finished trace in AUDIT_LOGS.TRACE_REPORT (a BLOB holding the trace as
+// UTF-8 JSON). A run that produced a report already has its audit row; a run
+// that failed has none, so it gets one of its own (…_FAILED) — a failed run is
+// the one worth inspecting. Never throws: losing a trace must not break the run.
+async function saveTrace(req, t) {
+  const blob = { val: Buffer.from(JSON.stringify(t.toJSON()), 'utf8'), type: oracledb.BUFFER };
+  try {
+    if (req.auditLogId) {
+      await db.execute(`UPDATE AUDIT_LOGS SET TRACE_REPORT = :trace WHERE LOG_ID = :logId`, { trace: blob, logId: req.auditLogId });
+      return;
+    }
+    const { reportPath, format, action, clientIp } = req.body || {};
+    const fmt = String(format || '').toUpperCase();
+    await db.execute(
+      `INSERT INTO AUDIT_LOGS (USER_ID, REPORT_NAME, ACTION, FORMAT, IP_ADDRESS, TRACE_REPORT)
+       VALUES (:userId, :reportName, :action, :format, :ipAddress, :trace)`,
+      {
+        userId: req.user.userId,
+        reportName: String(reportPath || '').split('/').filter(Boolean).pop() || 'unknown',
+        action: `${action === 'preview' ? 'GENERATE' : 'PRINT'}_FAILED`,
+        // AUDIT_LOGS.FORMAT only accepts the formats the portal can produce.
+        format: ['PDF', 'XLSX', 'CSV', 'XML', 'RTF', 'HTML'].includes(fmt) ? fmt : null,
+        ipAddress: resolveClientIp(req, clientIp),
+        trace: blob,
+      }
+    );
+  } catch (err) {
+    console.error('🚨 Could not store the debug trace:', err.message);
+  }
+}
+
+// POST /reports/run. When Debug is enabled for the user, the whole run is
+// recorded as a trace (see services/traceService.js) and saved with the run's
+// audit-log entry — on failures too — for an admin to open from Report Logs.
+exports.runReport = async (req, res) => {
+  if (!(await isDebugEnabled(req.user.userId))) return runReportImpl(req, res);
+
+  const t = trace.create({
+    userId: req.user.userId,
+    info: {
+      reportPath: req.body.reportPath,
+      reportName: String(req.body.reportPath || '').split('/').filter(Boolean).pop(),
+      format: String(req.body.format || '').toLowerCase(),
+      action: req.body.action,
+      portalUser: req.user.name,
+    },
+  });
+
+  try {
+    return await trace.run(t, () => runReportImpl(req, res));
+  } catch (err) {
+    t.fail(err, 'Unexpected error while running the report');
+    throw err;
+  } finally {
+    // Outside trace.run, so saving the trace is not itself recorded in it.
+    t.finish(res.statusCode);
+    await saveTrace(req, t);
   }
 };
 
@@ -491,10 +717,10 @@ exports.getHistory = async (req, res) => {
     const result = await db.execute(
       `SELECT LOG_ID, REPORT_NAME, ACTION, FORMAT, IP_ADDRESS, CREATED_AT
        FROM AUDIT_LOGS
-       WHERE USER_ID = :userId
+       WHERE USER_ID = :userId AND ${WITHIN_RETENTION}
        ORDER BY CREATED_AT DESC
        FETCH FIRST 200 ROWS ONLY`,
-      { userId }
+      { userId, retentionDays: RETENTION_DAYS }
     );
 
     const history = result.rows.map(row => ({

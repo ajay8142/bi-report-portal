@@ -3,6 +3,7 @@ import api from '../../api/axiosInstance';
 import toast from 'react-hot-toast';
 import { useReportEngine } from '../../context/ReportEngineContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { downloadTracePdf, openTraceViewer } from '../../utils/trace';
 
 function formatDateTime(raw) {
   if (!raw) return '—';
@@ -14,6 +15,15 @@ function formatDateTime(raw) {
   });
 }
 
+// GENERATE / PRINT are normal runs. A run that failed while Debug was on is logged
+// as GENERATE_FAILED / PRINT_FAILED so its trace can still be opened.
+function actionBadge(action, t, s) {
+  if (action === 'GENERATE_FAILED') return { style: s.failedBadge, label: `⚠ ${t('action_generate_failed')}` };
+  if (action === 'PRINT_FAILED')    return { style: s.failedBadge, label: `⚠ ${t('action_print_failed')}` };
+  if (action === 'GENERATE')        return { style: s.generateBadge, label: `👁 ${t('word_generate')}` };
+  return { style: s.printBadge, label: `🖨 ${t('word_print')}` };
+}
+
 export default function ReportLogs() {
   const { engine } = useReportEngine();
   const { t } = useLanguage();
@@ -23,6 +33,7 @@ export default function ReportLogs() {
   const [search,         setSearch]          = useState('');
   const [loadingClients, setLoadingClients]  = useState(true);
   const [loadingHistory, setLoadingHistory]  = useState(false);
+  const [traceBusy,      setTraceBusy]       = useState(null); // LOG_ID whose trace PDF is downloading
 
   useEffect(() => {
     if (!engine) return;
@@ -48,12 +59,26 @@ export default function ReportLogs() {
     finally  { setLoadingHistory(false); }
   };
 
+  const downloadTrace = async (row) => {
+    setTraceBusy(row.LOG_ID);
+    try {
+      await downloadTracePdf(api, row.LOG_ID, row.REPORT_NAME);
+      toast.success(t('toast_trace_downloaded'));
+    } catch (err) {
+      toast.error(err.response?.status === 404 ? t('toast_trace_missing') : t('toast_trace_failed'));
+    } finally { setTraceBusy(null); }
+  };
+
   const filtered = rows.filter(row => {
     const q    = search.toLowerCase();
     const name = (row.REPORT_NAME || '').toLowerCase();
     const fmt  = (row.FORMAT || '').toLowerCase();
     return name.includes(q) || fmt.includes(q);
   });
+
+  // The Trace column only appears when this user has runs that were debug-traced
+  // (Debug enabled for them); otherwise the table is exactly as it always was.
+  const hasTraces = rows.some(row => row.HAS_TRACE === 1);
 
   return (
     <div style={s.page}>
@@ -121,7 +146,7 @@ export default function ReportLogs() {
               <table style={s.table}>
                 <thead>
                   <tr>
-                    {[t('col_sno'), t('col_report_name'), t('col_format'), t('col_action'), t('col_ip_address'), t('col_date_time')].map(h => (
+                    {[t('col_sno'), t('col_report_name'), t('col_format'), t('col_action'), t('col_ip_address'), t('col_date_time'), ...(hasTraces ? [t('col_trace')] : [])].map(h => (
                       <th key={h} style={s.th}>{h}</th>
                     ))}
                   </tr>
@@ -137,12 +162,29 @@ export default function ReportLogs() {
                         </span>
                       </td>
                       <td style={s.td}>
-                        <span style={{ ...s.badge, ...(row.ACTION === 'GENERATE' ? s.generateBadge : s.printBadge) }}>
-                          {row.ACTION === 'GENERATE' ? `👁 ${t('word_generate')}` : `🖨 ${t('word_print')}`}
-                        </span>
+                        {(() => { const b = actionBadge(row.ACTION, t, s); return <span style={{ ...s.badge, ...b.style }}>{b.label}</span>; })()}
                       </td>
                       <td style={{ ...s.td, ...s.tdIp }}>{row.IP_ADDRESS || '—'}</td>
                       <td style={{ ...s.td, ...s.tdDate }}>{formatDateTime(row.CREATED_AT)}</td>
+                      {hasTraces && (
+                        <td style={{ ...s.td, whiteSpace: 'nowrap' }}>
+                          {row.HAS_TRACE === 1 && (
+                            <>
+                              <button type="button" style={s.traceBtn} onClick={() => openTraceViewer(row.LOG_ID)}>
+                                👁 {t('trace_view')}
+                              </button>
+                              <button
+                                type="button"
+                                style={{ ...s.traceBtn, ...s.traceBtnAlt, opacity: traceBusy === row.LOG_ID ? 0.6 : 1, cursor: traceBusy === row.LOG_ID ? 'wait' : 'pointer' }}
+                                onClick={() => downloadTrace(row)}
+                                disabled={traceBusy === row.LOG_ID}
+                              >
+                                ⬇ {t('trace_download')}
+                              </button>
+                            </>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -190,5 +232,8 @@ const s = {
   badge:        { display: 'inline-block', padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700 },
   generateBadge:{ background: '#e8f5e9', color: '#2e7d32' },
   printBadge:   { background: '#e3f2fd', color: '#1565c0' },
+  failedBadge:  { background: '#fde8e8', color: '#c62828' },
+  traceBtn:     { padding: '5px 10px', marginRight: '6px', background: '#e3f2fd', color: '#1565c0', border: 'none', borderRadius: '6px', cursor: 'pointer', fontSize: '12px', fontWeight: 600 },
+  traceBtnAlt:  { background: '#e8f5e9', color: '#2e7d32' },
   fmtColor:     (fmt) => FORMAT_COLORS[(fmt || '').toLowerCase()] || { background: '#f0f0f0', color: '#555' },
 };

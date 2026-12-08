@@ -13,6 +13,15 @@ function formatDateTime(raw) {
   });
 }
 
+// GENERATE / PRINT are normal runs. A run that failed while Debug was on is logged
+// as GENERATE_FAILED / PRINT_FAILED so its trace can still be opened.
+function actionBadge(action, t, s) {
+  if (action === 'GENERATE_FAILED') return { style: s.failedBadge, label: `⚠ ${t('action_generate_failed')}` };
+  if (action === 'PRINT_FAILED')    return { style: s.failedBadge, label: `⚠ ${t('action_print_failed')}` };
+  if (action === 'GENERATE')        return { style: s.generateBadge, label: `👁 ${t('word_generate')}` };
+  return { style: s.printBadge, label: `🖨 ${t('word_print')}` };
+}
+
 export default function ReportHistory() {
   const { t } = useLanguage();
   const [rows,    setRows]    = useState([]);
@@ -74,9 +83,7 @@ export default function ReportHistory() {
                     </span>
                   </td>
                   <td style={s.td}>
-                    <span style={{ ...s.badge, ...(row.ACTION === 'GENERATE' ? s.generateBadge : s.printBadge) }}>
-                      {row.ACTION === 'GENERATE' ? `👁 ${t('word_generate')}` : `🖨 ${t('word_print')}`}
-                    </span>
+                    {(() => { const b = actionBadge(row.ACTION, t, s); return <span style={{ ...s.badge, ...b.style }}>{b.label}</span>; })()}
                   </td>
                   <td style={{ ...s.td, ...s.tdDate }}>{formatDateTime(row.CREATED_AT)}</td>
                 </tr>
@@ -119,5 +126,6 @@ const s = {
   badge:        { display: 'inline-block', padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700 },
   generateBadge:{ background: '#e8f5e9', color: '#2e7d32' },
   printBadge:   { background: '#e3f2fd', color: '#1565c0' },
+  failedBadge:  { background: '#fde8e8', color: '#c62828' },
   fmtColor:     (fmt) => FORMAT_COLORS[(fmt || '').toLowerCase()] || { background: '#f0f0f0', color: '#555' },
 };

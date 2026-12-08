@@ -18,8 +18,10 @@
 
 const db = require('../config/db');
 const reportingToolService = require('./reportingToolService');
+const trace = require('./traceService');
 
 async function resolveRestrictions(flexcubeUserId) {
+  const startedMs = Date.now(); // trace evidence: when value resolution began / how long it took
   const dimensions = await reportingToolService.getRestrictionConfig();
   const configured = dimensions.filter((d) => d.value_source_type === 'core_banking_query');
   if (!configured.length) return {};
@@ -35,8 +37,10 @@ async function resolveRestrictions(flexcubeUserId) {
   }
   const rolesToTry = userRoles.length ? userRoles : [null];
 
+  const notes = []; // debug trace only
   const result = {};
   for (const dim of configured) {
+    const dimStartedMs = Date.now();
     const cfg = dim.value_source_config || {};
 
     const presence = cfg.requires_presence_in;
@@ -46,7 +50,15 @@ async function resolveRestrictions(flexcubeUserId) {
         { userName: flexcubeUserId }
       );
       const hasRow = Number(presenceResult.rows[0]?.VAL || 0) > 0;
-      if (!hasRow) continue; // not configured for this user at all -> unrestricted, skip entirely
+      if (!hasRow) { // not configured for this user at all -> unrestricted, skip entirely
+        notes.push({
+          dimension: dim.name,
+          at: new Date(dimStartedMs).toISOString(),
+          durationMs: Date.now() - dimStartedMs,
+          outcome: `Skipped — the user has no row in ${presence.table}.${presence.column}, so this dimension is unrestricted for them`,
+        });
+        continue;
+      }
     }
 
     const values = new Set();
@@ -101,7 +113,30 @@ async function resolveRestrictions(flexcubeUserId) {
     }
 
     result[dim.dimension_id] = { mode: 'whitelist', values };
+    notes.push({
+      dimension: dim.name,
+      at: new Date(dimStartedMs).toISOString(),
+      durationMs: Date.now() - dimStartedMs,
+      outcome: 'Resolved — the report may only show rows whose value is in this list',
+      source: cfg.mode === 'function'
+        ? `${cfg.function}(user, role) — called once per role (${rolesToTry.map((r) => r ?? 'none').join(', ')}) and the results combined`
+        : `SELECT DISTINCT ${cfg.column} FROM ${cfg.table} WHERE USER_ID = user ${cfg.where || ''}`.trim(),
+      allowedValueCount: values.size,
+      allowedValues: [...values].sort(),
+    });
   }
+  trace.step('restriction', 'Resolved the user\'s allowed values for each restriction dimension', () => ({
+    flexcubeUser: flexcubeUserId,
+    rolesFound: userRoles,
+    dimensions: notes,
+  }));
+  trace.evidence('restrictedValues', () => ({
+    at: new Date(startedMs).toISOString(),
+    durationMs: Date.now() - startedMs,
+    flexcubeUser: flexcubeUserId,
+    roles: userRoles,
+    dimensions: notes,
+  }));
   return result;
 }
 

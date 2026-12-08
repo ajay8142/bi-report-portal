@@ -1,0 +1,247 @@
+/* Debug trace viewer. Colours come from theme.css variables so it follows the
+   light/dark theme; the category colours are fixed (they carry meaning). */
+
+.tv-page {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 24px 24px 64px;
+  color: var(--text-body);
+  font-size: 14px;
+}
+
+.tv-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+  padding: 18px 20px;
+  margin-bottom: 16px;
+}
+
+.tv-muted { color: var(--text-muted); font-size: 13px; }
+
+/* ---------- header ---------- */
+.tv-title-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.tv-title { margin: 0; font-size: 22px; font-weight: 700; color: var(--heading); }
+.tv-subtitle { margin-top: 4px; color: var(--text-2); font-size: 15px; }
+
+.tv-status {
+  flex: none;
+  padding: 5px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #fff;
+}
+.tv-status--ok  { background: #2e7d32; }
+.tv-status--bad { background: #c62828; }
+.tv-status--run { background: #b26a00; }
+
+.tv-facts { margin: 16px 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 8px 28px; }
+.tv-facts > div { display: flex; gap: 12px; min-width: 0; }
+.tv-facts dt { flex: none; width: 120px; color: var(--text-muted); font-weight: 600; font-size: 13px; }
+.tv-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--text-body); }
+.tv-facts code { font-size: 12.5px; }
+
+.tv-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 16px 0; }
+.tv-tile { background: var(--surface-alt); border: 1px solid var(--border-soft); border-radius: 8px; padding: 10px 14px; }
+.tv-tile-n { font-size: 22px; font-weight: 700; color: var(--heading); line-height: 1.2; }
+.tv-tile-l { font-size: 12px; color: var(--text-muted); }
+.tv-tile--bad { border-color: #c62828; }
+.tv-tile--bad .tv-tile-n { color: #c62828; }
+
+.tv-note { margin: 14px 0 0; font-size: 12.5px; color: var(--text-muted); font-style: italic; }
+
+/* ---------- buttons ---------- */
+.tv-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.tv-btn {
+  display: inline-block;
+  padding: 8px 16px;
+  background: #1976d2;
+  color: #fff;
+  border: 1px solid #1976d2;
+  border-radius: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+.tv-btn:hover { filter: brightness(1.08); }
+.tv-btn:disabled { opacity: 0.65; cursor: wait; }
+.tv-btn--ghost { background: transparent; color: var(--link); }
+.tv-btn:focus-visible, .tv-filter:focus-visible, .tv-step-head:focus-visible, .tv-copy:focus-visible,
+.tv-search:focus-visible, .tv-code pre:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+
+/* ---------- error / warning ---------- */
+.tv-error { border-left: 4px solid #c62828; background: color-mix(in srgb, #c62828 8%, var(--surface)); }
+.tv-error summary { cursor: pointer; margin-top: 8px; color: var(--text-2); }
+.tv-error pre { margin: 8px 0 0; overflow: auto; max-height: 260px; font-size: 12px; white-space: pre-wrap; }
+.tv-warn  { border-left: 4px solid #b26a00; background: color-mix(in srgb, #b26a00 10%, var(--surface)); }
+
+.tv-empty { max-width: 640px; margin: 48px auto; text-align: center; }
+.tv-empty h2 { margin-top: 0; color: var(--heading); }
+.tv-empty .tv-actions { justify-content: center; }
+
+/* ---------- toolbar ---------- */
+.tv-toolbar { display: flex; flex-direction: column; gap: 12px; }
+.tv-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.tv-filter {
+  --cat: var(--link);
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 12px;
+  background: transparent;
+  color: var(--text-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tv-filter span { opacity: 0.75; font-weight: 500; }
+.tv-filter.is-on { background: var(--cat); border-color: var(--cat); color: #fff; }
+.tv-search-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.tv-search {
+  flex: 1 1 280px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+/* ---------- timeline ---------- */
+.tv-timeline { display: flex; flex-direction: column; gap: 8px; }
+.tv-step {
+  --cat: #607d8b;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--cat);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.tv-step--bad  { background: color-mix(in srgb, #c62828 7%, var(--surface)); }
+.tv-step--warn { background: color-mix(in srgb, #b26a00 7%, var(--surface)); }
+
+.tv-step-head {
+  width: 100%;
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 12px;
+  background: none; border: none;
+  color: var(--text-body);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tv-step-head:hover { background: var(--row-hover); }
+.tv-caret { flex: none; width: 12px; color: var(--text-muted); }
+.tv-seq { flex: none; min-width: 30px; font-weight: 700; color: var(--text-muted); font-size: 12.5px; }
+.tv-badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--cat);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.tv-step-title { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-step-time { flex: none; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
+.tv-step-body { padding: 4px 16px 16px 30px; border-top: 1px solid var(--border-soft); }
+
+/* ---------- key / value data ---------- */
+.tv-kv { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.tv-entry { display: grid; grid-template-columns: minmax(110px, 200px) minmax(0, 1fr); gap: 12px; align-items: baseline; }
+.tv-entry--block { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.tv-key { color: var(--text-2); font-weight: 700; font-size: 13px; }
+.tv-val { min-width: 0; overflow-wrap: anywhere; }
+.tv-entry--block > .tv-val { padding-inline-start: 12px; border-inline-start: 2px solid var(--border-soft); }
+.tv-entry--block > .tv-val > .tv-kv { margin-top: 0; }
+
+.tv-null { color: var(--text-faint); }
+.tv-num  { font-variant-numeric: tabular-nums; }
+.tv-bool-t { color: #2e7d32; font-weight: 600; }
+.tv-bool-f { color: #c62828; font-weight: 600; }
+
+.tv-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tv-chip {
+  padding: 1px 9px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 12px;
+}
+
+.tv-list { margin: 0; padding-inline-start: 22px; display: flex; flex-direction: column; gap: 8px; }
+.tv-list > li::marker { color: var(--text-muted); font-size: 12px; font-weight: 700; }
+.tv-compact { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.tv-compact-key { color: var(--text-muted); font-size: 12.5px; margin-inline-end: 4px; }
+
+/* ---------- code ---------- */
+.tv-code { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-alt); overflow: hidden; margin: 2px 0; }
+.tv-code-bar {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 3px 8px 3px 12px;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: 11px; color: var(--text-muted);
+  text-transform: uppercase; letter-spacing: 0.06em;
+}
+.tv-code pre {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 440px;
+  overflow: auto;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, 'Liberation Mono', monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  tab-size: 2;
+  white-space: pre;
+  color: var(--text-body);
+}
+.tv-copy {
+  padding: 2px 10px;
+  background: transparent;
+  color: var(--link);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  font-size: 11.5px; font-weight: 600;
+  cursor: pointer;
+}
+.tv-copy:hover { background: var(--row-hover); }
+
+/* The text the restriction engine added. A tint plus a bold weight, so it still
+   reads without colour (and in both themes). */
+.tv-ins {
+  background: rgba(46, 160, 67, 0.28);
+  color: inherit;
+  font-weight: 700;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(46, 160, 67, 0.45);
+}
+
+.tv-rewrite { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 14px; width: 100%; }
+.tv-rewrite > div { min-width: 0; }
+.tv-sub { font-weight: 700; color: var(--heading); margin-bottom: 4px; }
+.tv-sub small { font-weight: 500; color: var(--text-muted); font-size: 12px; margin-inline-start: 6px; }
+
+@media (max-width: 720px) {
+  .tv-page { padding: 16px 12px 48px; }
+  .tv-entry { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .tv-step-head { flex-wrap: wrap; }
+  .tv-step-title { flex-basis: 100%; white-space: normal; order: 5; }
+  .tv-rewrite { grid-template-columns: minmax(0, 1fr); }
+  .tv-facts > div { flex-direction: column; gap: 0; }
+}
+
+/* ---------- original vs restricted SQL panel ---------- */
+.tv-queries { scroll-margin-top: 12px; }
+.tv-queries-head { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; margin-bottom: 8px; }
+.tv-queries-head h2 { margin: 0; flex: 1; font-size: 17px; color: var(--heading); }
+.tv-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-2); cursor: pointer; }
+.tv-query { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border-soft); }
+.tv-query:first-of-type { border-top: none; padding-top: 0; }
+.tv-qname { margin-bottom: 6px; font-size: 14px; color: var(--text-body); }
+.tv-queries .tv-code pre { max-height: 560px; }
+.tv-code--wrap pre { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }

@@ -5,7 +5,7 @@ const bcrypt   = require('bcryptjs');
 const oracledb = require('oracledb');
 const db       = require('../config/db');
 const reportEngine = require('../config/reportEngine');
-const reportFinder  = require('../services/reportFinderService');
+const { RETENTION_DAYS, WITHIN_RETENTION } = require('../services/logRetention');
 
 // Forwards every call to whichever engine (bipSoapService / reportingToolService)
 // is currently selected, so a runtime engine switch takes effect on the next
@@ -117,7 +117,7 @@ exports.getReports = async (req, res) => {
 // one endpoint, so filtering here is enough to scope all three.
 exports.getClients = async (req, res) => {
   const result = await db.execute(
-    `SELECT USER_ID, NAME, USER_NAME, EMAIL, IS_ACTIVE, CREATED_AT, REPORT_SERVER, REPORT_LANGUAGE
+    `SELECT USER_ID, NAME, USER_NAME, EMAIL, IS_ACTIVE, CREATED_AT, REPORT_SERVER, REPORT_LANGUAGE, DEBUG_ENABLED
      FROM USERS WHERE ROLE='CLIENT' AND REPORT_SERVER=:reportServer ORDER BY CREATED_AT DESC`,
     { reportServer: reportEngine.getServerForEngine() }
   );
@@ -161,7 +161,7 @@ exports.createClient = async (req, res) => {
 
 exports.updateClient = async (req, res) => {
   const { id } = req.params;
-  const { name, user_name, is_active, report_language } = req.body;
+  const { name, user_name, is_active, report_language, debug_enabled } = req.body;
   const userName = user_name ? user_name.trim().toUpperCase() : null;
   const reportLanguage = report_language ? report_language.trim().toUpperCase() : null;
 
@@ -176,9 +176,10 @@ exports.updateClient = async (req, res) => {
 
   await db.execute(
     `UPDATE USERS SET NAME=NVL(:name,NAME), USER_NAME=NVL(:userName,USER_NAME), IS_ACTIVE=NVL(:isActive,IS_ACTIVE),
-            REPORT_LANGUAGE=NVL(:reportLanguage,REPORT_LANGUAGE), UPDATED_AT=SYSTIMESTAMP
+            REPORT_LANGUAGE=NVL(:reportLanguage,REPORT_LANGUAGE), DEBUG_ENABLED=NVL(:debugEnabled,DEBUG_ENABLED),
+            UPDATED_AT=SYSTIMESTAMP
      WHERE USER_ID=:id AND ROLE='CLIENT'`,
-    { name: name || null, userName, isActive: is_active ?? null, reportLanguage, id: Number(id) }
+    { name: name || null, userName, isActive: is_active ?? null, reportLanguage, debugEnabled: debug_enabled ?? null, id: Number(id) }
   );
   res.json({ success: true, message: 'Client updated' });
 };
@@ -198,16 +199,55 @@ exports.getAssignments = async (req, res) => {
 };
 
 // GET /admin/history/:clientId — a client's report generation/print log, newest first.
+// HAS_TRACE says whether the run was debug-traced (a trace is stored for it); the
+// trace itself is only fetched on demand, by getTrace / downloadTracePdf below.
 exports.getClientHistory = async (req, res) => {
   const result = await db.execute(
-    `SELECT LOG_ID, REPORT_NAME, ACTION, FORMAT, IP_ADDRESS, CREATED_AT
+    `SELECT LOG_ID, REPORT_NAME, ACTION, FORMAT, IP_ADDRESS, CREATED_AT,
+            CASE WHEN DBMS_LOB.GETLENGTH(TRACE_REPORT) > 0 THEN 1 ELSE 0 END AS HAS_TRACE
      FROM AUDIT_LOGS
-     WHERE USER_ID = :clientId
+     WHERE USER_ID = :clientId AND ${WITHIN_RETENTION}
      ORDER BY CREATED_AT DESC
      FETCH FIRST 200 ROWS ONLY`,
-    { clientId: Number(req.params.clientId) }
+    { clientId: Number(req.params.clientId), retentionDays: RETENTION_DAYS }
   );
   res.json({ success: true, data: result.rows });
+};
+
+// The debug trace stored with an audit-log entry (AUDIT_LOGS.TRACE_REPORT), as an
+// object — or null if there is none / it cannot be read.
+async function loadStoredTrace(logId) {
+  const result = await db.execute(
+    `SELECT TRACE_REPORT FROM AUDIT_LOGS WHERE LOG_ID = :logId AND ${WITHIN_RETENTION}`,
+    { logId, retentionDays: RETENTION_DAYS }
+  );
+  const blob = result.rows[0]?.TRACE_REPORT;
+  if (!Buffer.isBuffer(blob) || !blob.length) return null;
+  try { return JSON.parse(blob.toString('utf8')); } catch { return null; }
+}
+
+const TRACE_NOT_FOUND = 'No debug trace is stored for this log entry. A trace is only recorded for reports run while Debug is enabled for the user.';
+
+// GET /admin/traces/:logId — the stored trace as JSON, for the in-app viewer.
+exports.getTrace = async (req, res) => {
+  const data = await loadStoredTrace(req.params.logId);
+  if (!data) return res.status(404).json({ success: false, message: TRACE_NOT_FOUND });
+  res.set('Cache-Control', 'no-store');
+  res.json({ success: true, data });
+};
+
+// GET /admin/traces/:logId/pdf — the same trace rendered as a downloadable PDF.
+exports.downloadTracePdf = async (req, res) => {
+  const data = await loadStoredTrace(req.params.logId);
+  if (!data) return res.status(404).json({ success: false, message: TRACE_NOT_FOUND });
+  const pdf = await require('../services/tracePdf').renderTracePdf(data);
+  const safeName = String(data.reportName || 'report').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 60);
+  const stamp = String(data.startedAt || '').replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '_');
+  res.set('Cache-Control', 'no-store');
+  res.set('Content-Type', 'application/pdf');
+  res.set('Content-Disposition', `attachment; filename="trace_${safeName}${stamp ? `_${stamp}` : ''}.pdf"`);
+  res.set('Content-Length', pdf.length);
+  res.send(pdf);
 };
 
 // GET /admin/roles/:clientId — roles the client's core-banking user is authorized for,
@@ -293,30 +333,6 @@ exports.disableAllAssignments = async (req, res) => {
     { clientId: Number(req.params.clientId) }
   );
   res.json({ success: true, message: 'All reports disabled' });
-};
-
-// ── Report Finder (semantic search) ───────────────────────────────────────────
-// GET /admin/report-search?q=...&top_k=5 — proxies to the "Report Finder"
-// Python service (Flask + ChromaDB) so the browser never talks to it directly.
-exports.searchReports = async (req, res) => {
-  const { q, top_k } = req.query;
-  try {
-    const hits = await reportFinder.search(q, top_k || 5);
-    res.json({ success: true, data: hits });
-  } catch (err) {
-    res.status(502).json({ success: false, message: 'Report search service unavailable' });
-  }
-};
-
-// GET /admin/report-search/:id — full metadata (description, tables, columns, SQL) for one hit.
-exports.getReportSearchDetail = async (req, res) => {
-  try {
-    const data = await reportFinder.getReport(req.params.id);
-    if (data.error) return res.status(404).json({ success: false, message: data.error });
-    res.json({ success: true, data });
-  } catch (err) {
-    res.status(502).json({ success: false, message: 'Report search service unavailable' });
-  }
 };
 
 // ── Branch Access ─────────────────────────────────────────────────────────────

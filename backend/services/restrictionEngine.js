@@ -46,6 +46,7 @@
 // ============================================================
 
 const db = require('../config/db');
+const trace = require('./traceService');
 
 // ---------- 1. masking: comments, string literals (incl. q'[..]'), quoted identifiers ----------
 // Same length as the input, so every index in the masked text is the same
@@ -319,14 +320,25 @@ async function lookupTable(name, depth = 0) {
 
 async function resolveCatalog(names) {
   const out = {};
+  const seen = []; // for the debug trace only
+  const note = (name, info, source) => seen.push({
+    table: name,
+    source,
+    columns: info.cols.size,
+    resolvedAs: !info.canonical ? 'not found — no columns resolved, so it is never filtered'
+      : info.canonical === name ? 'table / view in the connected schema'
+        : `synonym of ${info.canonical}`,
+  });
   for (const name of names) {
     const hit = catalogCache.get(name);
-    if (hit && Date.now() - hit.at < CATALOG_TTL_MS) { out[name] = hit; continue; }
+    if (hit && Date.now() - hit.at < CATALOG_TTL_MS) { out[name] = hit; note(name, hit, 'catalog cache (valid for 10 min)'); continue; }
     const info = await lookupTable(name);
     const entry = { ...info, at: Date.now() };
     catalogCache.set(name, entry);
     out[name] = entry;
+    note(name, entry, 'Oracle data dictionary (USER_TAB_COLUMNS / USER_SYNONYMS / ALL_TAB_COLUMNS)');
   }
+  trace.step('restriction', 'Resolved table metadata (which columns each table has)', { tables: seen });
   return out;
 }
 
@@ -364,14 +376,20 @@ function buildCondition(qualifier, column, { dim, mode, values, nullPasses }) {
 
 // Which (table, column) each dimension filters, over every real table the
 // statement uses — sql_restrict.apply_restrictions_to_sql's matching loop.
-function planDimensions(usedTables, catalog, dimensionConfigs, restrictions) {
+function planDimensions(usedTables, catalog, dimensionConfigs, restrictions, notes = null) {
   const plan = [];
   for (const dim of dimensionConfigs) {
     const restriction = restrictions[dim.dimension_id];
-    if (!restriction) continue; // nothing resolved -> unrestricted for this dimension
+    if (!restriction) { // nothing resolved -> unrestricted for this dimension
+      notes?.push({ dimension: dim.name, applied: false, reason: 'No restriction was resolved for this user, so this dimension is unrestricted' });
+      continue;
+    }
     const values = [...(restriction.values || [])];
     const mode = restriction.mode || 'blocklist';
-    if (mode === 'blocklist' && !values.length) continue;
+    if (mode === 'blocklist' && !values.length) {
+      notes?.push({ dimension: dim.name, applied: false, reason: 'Blocklist mode with no blocked values, so nothing to filter' });
+      continue;
+    }
     const cols = [...new Set((dim.column_names || []).map((c) => c.toUpperCase()))];
     const masterTables = {};
     for (const [k, v] of Object.entries(dim.master_tables || {})) masterTables[k.toUpperCase()] = (v || '').toUpperCase();
@@ -404,28 +422,94 @@ function planDimensions(usedTables, catalog, dimensionConfigs, restrictions) {
       if (primary.length) entries = primary;
     }
     if (entries.length) plan.push({ dim, mode, values, nullPasses: !!vcfg.null_passes, entries });
+    notes?.push(entries.length
+      ? {
+        dimension: dim.name,
+        applied: true,
+        mode,
+        allowedValueCount: values.length,
+        nullPasses: !!vcfg.null_passes,
+        filters: entries.map((e) => ({ table: e.table, column: e.column, ...(e.canonical ? { synonymOf: e.canonical } : {}) })),
+      }
+      : {
+        dimension: dim.name,
+        applied: false,
+        reason: `No table used by this query has any of the ${cols.length} column names configured for this dimension`,
+      });
   }
   return plan;
 }
 
-// Returns { sql, params, applied: [{dimension, table, column}] }
-async function injectRestrictions(sql, dimensionConfigs, restrictions) {
+// Splits the final SQL into [{text, inserted?}] pieces so a debug trace can show
+// exactly which text was spliced in. Mirrors how the inserts are applied below
+// (descending position, so two inserts at the same position end up in reverse
+// order). Returns null if the pieces don't add up to the real result.
+function highlightSegments(original, inserts, finalSql) {
+  const ordered = inserts.map((ins, k) => ({ ...ins, k })).sort((a, b) => a.pos - b.pos || b.k - a.k);
+  const segments = [];
+  let cursor = 0;
+  for (const ins of ordered) {
+    if (ins.pos > cursor) segments.push({ text: original.slice(cursor, ins.pos) });
+    segments.push({ text: ins.text, inserted: true });
+    cursor = ins.pos;
+  }
+  if (cursor < original.length) segments.push({ text: original.slice(cursor) });
+  return segments.map((s) => s.text).join('') === finalSql ? segments : null;
+}
+
+// Returns { sql, params, applied: [{dimension, table, column}], detail }.
+// `label` (the dataset name) is only used to caption debug-trace steps.
+// `detail` is only built while a debug trace is active (undefined otherwise): the
+// original and restricted SQL and how the restriction was applied, for the
+// trace PDF (see getRestrictedDatasets).
+async function injectRestrictions(sql, dimensionConfigs, restrictions, label = '') {
+  const tag = label ? ` — dataset "${label}"` : '';
   const cleaned = cleanSql(sql);
-  if (!cleaned || !restrictions || !Object.keys(restrictions).length) return { sql: cleaned, params: {}, applied: [] };
+  const traced = trace.active();
+  // Every way a query can pass through with no filter added.
+  const leaveUnrestricted = (reason, plan = null) => {
+    trace.step('restriction', `SQL left unrestricted${tag}`, { reason, sql: cleaned }, { level: 'warn' });
+    return {
+      sql: cleaned, params: {}, applied: [],
+      detail: traced ? { outcome: 'unrestricted', reason, originalSql: trace.formatSql(cleaned), plan } : undefined,
+    };
+  };
+  if (!cleaned || !restrictions || !Object.keys(restrictions).length) {
+    return leaveUnrestricted(!cleaned ? 'The query text is empty' : 'No restriction values were resolved for this user at all');
+  }
 
   const { blocks, cteNames } = analyzeSql(cleaned);
   const used = [...new Set(blocks.flatMap((b) => b.tables.map((t) => t.name)))]
     .filter((n) => n !== 'DUAL' && !cteNames.has(n));
-  if (!used.length) return { sql: cleaned, params: {}, applied: [] };
+  trace.step('restriction', `Analysed SQL structure${tag}`, () => ({
+    queryBlocks: blocks.map((b, i) => ({
+      block: i + 1,
+      tables: b.tables.map((t) => (t.qualifier && t.qualifier.toUpperCase() !== t.name ? `${t.name} (alias ${t.qualifier})` : t.name)),
+      hasWhere: !!b.where,
+      nestingDepth: b.depth,
+    })),
+    cteNames: [...cteNames],
+    realTables: used,
+  }));
+  if (!used.length) {
+    return leaveUnrestricted('The query reads no real tables (only DUAL / WITH-clause names), so there is nothing to filter');
+  }
 
   const catalog = await resolveCatalog(used);
-  const plan = planDimensions(used, catalog, dimensionConfigs, restrictions);
-  if (!plan.length) return { sql: cleaned, params: {}, applied: [] };
+  const notes = [];
+  const plan = planDimensions(used, catalog, dimensionConfigs, restrictions, notes);
+  trace.step('restriction', `Restriction plan (which dimensions apply to this query)${tag}`, { dimensions: notes });
+  if (!plan.length) {
+    return leaveUnrestricted('No restriction dimension matched a column of any table used by this query', notes);
+  }
 
   const inserts = [];
   const params = {};
   const applied = [];
+  const blockEdits = []; // debug trace only
+  let blockNo = 0;
   for (const block of blocks) {
+    blockNo++;
     const conds = [];
     for (const t of block.tables) {
       if (t.name === 'DUAL' || cteNames.has(t.name)) continue;
@@ -439,7 +523,10 @@ async function injectRestrictions(sql, dimensionConfigs, restrictions) {
         }
       }
     }
-    if (!conds.length) continue;
+    if (!conds.length) {
+      blockEdits.push({ block: blockNo, action: 'left as is — none of its tables is subject to a restriction' });
+      continue;
+    }
     const condText = conds.join(' AND ');
     if (block.where) {
       inserts.push({ pos: block.where.start, text: ' (' });
@@ -447,11 +534,48 @@ async function injectRestrictions(sql, dimensionConfigs, restrictions) {
     } else {
       inserts.push({ pos: block.fromEnd, text: `\nWHERE ${condText} ` });
     }
+    blockEdits.push({
+      block: blockNo,
+      action: block.where
+        ? 'wrapped the existing WHERE in brackets, then ANDed the restriction filters after it'
+        : 'had no WHERE, so one was added with the restriction filters',
+      filters: conds,
+    });
   }
   let out = cleaned;
   inserts.sort((a, b) => b.pos - a.pos);
   for (const ins of inserts) out = out.slice(0, ins.pos) + ins.text + out.slice(ins.pos);
-  return { sql: out, params, applied };
+
+  // The query before and after, laid out readably. `segments` is the restricted
+  // SQL as pieces; `inserted` pieces are what the engine added. Laid out once and
+  // shared by the timeline step and the trace PDF's evidence.
+  const rewrite = traced ? {
+    insertedCount: inserts.length,
+    originalSql: trace.formatSql(cleaned),
+    segments: trace.formatSegments(highlightSegments(cleaned, inserts, out) || [{ text: out }]),
+  } : null;
+  trace.step('restriction', `SQL rewritten with restrictions${tag}`, () => ({
+    summary: `${applied.length} restriction filter(s) added across ${blockEdits.filter((b) => b.filters).length} query block(s)`,
+    appliedFilters: applied,
+    blocks: blockEdits,
+    // Restriction filters are bound, not inlined: these are the bind variable values.
+    restrictionBinds: params,
+    sqlRewrite: rewrite,
+  }));
+  return {
+    sql: out, params, applied,
+    detail: traced ? {
+      outcome: 'restricted',
+      originalSql: rewrite.originalSql,
+      segments: rewrite.segments,
+      insertedCount: rewrite.insertedCount,
+      plan: notes,                 // per dimension: applied to which table.column, or why not
+      blocks: blockEdits,          // per query block: what was done to its WHERE
+      appliedFilters: applied,
+      // The values themselves are in the "restricted values" evidence; here only how many each bind carries.
+      restrictionBinds: Object.entries(params).map(([name, v]) => ({ name, valueCount: String(v).split(',').length })),
+    } : undefined,
+  };
 }
 
 // ---------- 5. execution ----------
@@ -480,12 +604,18 @@ function coerceDateString(val) {
   return val;
 }
 
-function explodeAndBind(sql, params) {
+// The bind variable names a statement uses, in order of first appearance.
+function bindNamesOf(sql) {
   const masked = maskSql(sql); // never treat ':x' inside a literal/comment as a bind
-  const bindNames = [];
+  const names = [];
   const re = /:([A-Za-z][A-Za-z0-9_]*)/g;
   let m;
-  while ((m = re.exec(masked))) if (!bindNames.includes(m[1])) bindNames.push(m[1]);
+  while ((m = re.exec(masked))) if (!names.includes(m[1])) names.push(m[1]);
+  return names;
+}
+
+function explodeAndBind(sql, params) {
+  const bindNames = bindNamesOf(sql);
   const normalized = {};
   for (const [k, v] of Object.entries(params || {})) normalized[k.toLowerCase()] = v;
 
@@ -522,10 +652,31 @@ function sanitizeRow(row) {
   return out;
 }
 
-async function executeRestricted(sql, params) {
+async function executeRestricted(sql, params, label = '') {
   const { sql: finalSql, binds } = explodeAndBind(sql, params);
+  trace.step('restriction', `Prepared SQL for execution${label ? ` — dataset "${label}"` : ''}`, () => ({
+    bindVariables: Object.keys(binds),
+    bindExpansion: finalSql !== sql
+      ? 'Comma-separated multi-value binds were expanded into one bind variable per value (e.g. :x → :x_0, :x_1)'
+      : 'No expansion needed — every bind carries a single value',
+  }));
+  const startedMs = Date.now();
   const result = await db.execute(finalSql, binds);
-  return result.rows.map(sanitizeRow);
+  return { rows: result.rows.map(sanitizeRow), executeMs: Date.now() - startedMs };
+}
+
+// The report parameters one dataset's own SQL binds, with the value each got —
+// what the trace PDF lists next to that query. Restriction binds (added later)
+// are not in the original SQL, so they never appear here.
+function parameterBindsOf(originalSql, params) {
+  const lower = {};
+  for (const [k, v] of Object.entries(params || {})) lower[k.toLowerCase()] = v;
+  const out = {};
+  for (const name of bindNamesOf(originalSql)) {
+    const v = lower[name.toLowerCase()];
+    out[name] = v === undefined || v === null ? null : (Array.isArray(v) ? v.join(',') : v);
+  }
+  return out;
 }
 
 // ---------- 6. entry point ----------
@@ -535,6 +686,17 @@ async function getRestrictedDatasets(datasets, params, flexcubeUserId) {
   const restrictionValues = require('./restrictionValues');
 
   const dimensionConfigs = await reportingToolService.getRestrictionConfig();
+  trace.step('restriction', 'Loaded restriction dimension configuration', () => ({
+    dimensions: (dimensionConfigs || []).map((d) => ({
+      id: d.dimension_id,
+      name: d.name,
+      matchesColumnNames: (d.column_names || []).length,
+      valueSource: d.value_source_type || 'none (not resolved from FLEXCUBE)',
+      mode: d.value_source_config?.mode,
+      function: d.value_source_config?.function,
+      table: d.value_source_config?.table,
+    })),
+  }));
   // Readiness — the same refusal ReportingTool's restricted-rows makes: with
   // no dimension configured to resolve values, every report would run
   // unfiltered. Refuse instead.
@@ -546,10 +708,42 @@ async function getRestrictedDatasets(datasets, params, flexcubeUserId) {
 
   const result = {};
   for (const ds of datasets) {
-    const { sql: restrictedSql, params: restrictionParams } = await injectRestrictions(ds.sql, configuredDims, restrictions);
-    result[ds.name] = await executeRestricted(restrictedSql, { ...params, ...restrictionParams });
+    const handle = trace.begin('restriction', `Dataset "${ds.name}": restrict and run`, () => ({
+      dataset: ds.name,
+      bindParameters: params,
+    }));
+    // Timestamps / timings for the trace PDF's per-query section.
+    const startedMs = Date.now();
+    let detail;
+    let restrictMs = null;
+    let executeMs = null;
+    const record = (extra) => trace.evidence('dataset', () => ({
+      name: ds.name,
+      at: new Date(startedMs).toISOString(),
+      restrictMs,
+      executeMs,
+      totalMs: Date.now() - startedMs,
+      parameterBinds: parameterBindsOf(ds.sql, params),
+      originalSql: detail?.originalSql ?? trace.formatSql(cleanSql(ds.sql)), // the failure case may not have `detail`
+      ...detail,
+      ...extra,
+    }));
+    try {
+      const injected = await injectRestrictions(ds.sql, configuredDims, restrictions, ds.name);
+      detail = injected.detail;
+      restrictMs = Date.now() - startedMs;
+      const executed = await executeRestricted(injected.sql, { ...params, ...injected.params }, ds.name);
+      executeMs = executed.executeMs;
+      result[ds.name] = executed.rows;
+      handle.end({ rowCount: executed.rows.length });
+      record({ rowCount: executed.rows.length });
+    } catch (err) {
+      handle.fail(err);
+      record({ error: String(err?.message || err) });
+      throw err;
+    }
   }
   return result;
 }
 
-module.exports = { getRestrictedDatasets, injectRestrictions, explodeAndBind, analyzeSql, maskSql, cleanSql };
+module.exports = { getRestrictedDatasets, injectRestrictions, explodeAndBind, bindNamesOf, analyzeSql, maskSql, cleanSql };

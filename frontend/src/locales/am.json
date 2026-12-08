@@ -183,8 +183,26 @@
   "lang_name_vi": "ቬትናምኛ",
   "lang_name_am": "አማርኛ",
 
+  "menu_profile": "መገለጫ",
   "theme_appearance": "መልክ",
   "theme_appearance_desc": "የፖርታሉን መልክ በዚህ መሣሪያ ላይ ይምረጡ።",
   "theme_light": "ብሩህ",
-  "theme_dark": "ጨለማ"
+  "theme_dark": "ጨለማ",
+  "debug_label": "ማረሚያ",
+  "debug_disabled": "ተሰናክሏል",
+  "debug_enabled": "ነቅቷል",
+  "trace_view": "ዱካውን ይመልከቱ",
+  "trace_download": "PDF አውርድ",
+  "toast_trace_failed": "ዱካውን መጫን አልተቻለም።",
+  "toast_trace_downloaded": "የዱካ PDF ወርዷል።",
+  "col_trace": "ዱካ",
+  "toast_trace_missing": "ለዚህ ግቤት ምንም ዱካ አልተከማቸም።",
+  "action_debug_enable": "ማረሚያ አንቃ",
+  "action_debug_disable": "ማረሚያ አሰናክል",
+  "toast_debug_on": "ለዚህ ተጠቃሚ ማረሚያ ነቅቷል",
+  "toast_debug_off": "ለዚህ ተጠቃሚ ማረሚያ ተሰናክሏል",
+  "action_generate_failed": "ማመንጨት አልተሳካም",
+  "action_print_failed": "ማተም አልተሳካም",
+  "sub_click_user_details": "የተጠቃሚውን ዝርዝር እና እርምጃዎች ለማየት ስምን ጠቅ ያድርጉ።",
+  "warn_fill_mandatory": "እባክዎ እሴት ይሙሉ፦ {{fields}}"
 }

@@ -183,8 +183,26 @@
   "lang_name_vi": "Vietnamese",
   "lang_name_am": "Amharic",
 
+  "menu_profile": "Profile",
   "theme_appearance": "Appearance",
   "theme_appearance_desc": "Choose how the portal looks on this device.",
   "theme_light": "Light",
-  "theme_dark": "Dark"
+  "theme_dark": "Dark",
+  "debug_label": "Debug",
+  "debug_disabled": "Disabled",
+  "debug_enabled": "Enabled",
+  "trace_view": "View trace",
+  "trace_download": "Download PDF",
+  "toast_trace_failed": "Could not load the trace.",
+  "toast_trace_downloaded": "Trace PDF downloaded.",
+  "col_trace": "Trace",
+  "toast_trace_missing": "No trace is stored for this entry.",
+  "action_debug_enable": "Enable Debug",
+  "action_debug_disable": "Disable Debug",
+  "toast_debug_on": "Debug enabled for this user",
+  "toast_debug_off": "Debug disabled for this user",
+  "action_generate_failed": "Generate failed",
+  "action_print_failed": "Print failed",
+  "sub_click_user_details": "Click a name to see the user's details and actions.",
+  "warn_fill_mandatory": "Please fill in the value for: {{fields}}"
 }

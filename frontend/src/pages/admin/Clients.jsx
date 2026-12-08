@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { Fragment, useState, useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import api from '../../api/axiosInstance';
 import toast from 'react-hot-toast';
@@ -14,6 +14,16 @@ const SERVER_LABEL_KEYS = {
   'Profinch Report Server': 'edition_bip_free',
 };
 
+// One label/value pair in a user's details panel.
+function Fact({ label, value, children }) {
+  return (
+    <div style={s.fact}>
+      <div style={s.factLabel}>{label}</div>
+      <div style={s.factValue}>{children ?? (value || '—')}</div>
+    </div>
+  );
+}
+
 export default function Clients() {
   const { engine } = useReportEngine();
   const { t } = useLanguage();
@@ -22,6 +32,9 @@ export default function Clients() {
   const [loading, setLoading]   = useState(false);
   const [editId, setEditId]     = useState(null);
   const [showPwdForm, setShowPwdForm] = useState(null);
+  // The user whose details panel is open (one at a time). The list itself only
+  // shows S No. and Name; everything else is revealed by clicking a name.
+  const [expandedId, setExpandedId] = useState(null);
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm({ defaultValues: { report_language: 'en' } });
   const { register: regPwd, handleSubmit: handlePwd, reset: resetPwd, formState: { errors: pwdErrors } } = useForm();
@@ -56,10 +69,25 @@ export default function Clients() {
     } finally { setLoading(false); }
   };
 
+  // Edit / password forms open above the list — bring them into view.
+  const showFormCard = (id) => setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 0);
+
+  // Debug on = every report this user runs is traced; the trace is stored with the
+  // run's entry in Report Logs (see backend/controllers/clientController.js).
+  const handleToggleDebug = async (client) => {
+    const next = client.DEBUG_ENABLED === 1 ? 0 : 1;
+    try {
+      await api.put(`/admin/clients/${client.USER_ID}`, { debug_enabled: next });
+      toast.success(t(next ? 'toast_debug_on' : 'toast_debug_off'));
+      fetchClients();
+    } catch { toast.error(t('toast_update_failed')); }
+  };
+
   const handleDelete = async (id) => {
     if (!window.confirm(t('confirm_delete_client'))) return;
     try {
       await api.delete(`/admin/clients/${id}`);
+      setExpandedId(null);
       toast.success(t('toast_client_deleted'));
       fetchClients();
     } catch { toast.error(t('toast_delete_failed')); }
@@ -94,7 +122,7 @@ export default function Clients() {
 
       {/* Create / Edit Form */}
       {showForm && (
-        <div style={s.formCard}>
+        <div id="user-form" style={s.formCard}>
           <h3 style={s.formTitle}>{editId ? t('form_title_edit_client') : t('form_title_create_client')}</h3>
           <form onSubmit={handleSubmit(onSubmit)}>
             <div style={s.formRow}>
@@ -148,7 +176,7 @@ export default function Clients() {
 
       {/* Password Change Form */}
       {showPwdForm && (
-        <div style={s.formCard}>
+        <div id="user-pwd-form" style={s.formCard}>
           <h3 style={s.formTitle}>{t('form_title_change_password')}</h3>
           <form onSubmit={handlePwd(onChangePwd)}>
             <div style={s.formRow}>
@@ -179,43 +207,75 @@ export default function Clients() {
         </div>
       )}
 
-      {/* Clients Table */}
+      {clients.length > 0 && <p style={s.hint}>{t('sub_click_user_details')}</p>}
+
+      {/* Users: just S No. and Name. Clicking a name opens that user's details, with
+          the actions (Edit / Disable / Pwd / Delete / Debug) at the bottom. */}
       <div style={s.tableWrap}>
         <table style={s.table}>
           <thead>
             <tr>
-              {[t('col_sno'), t('col_name'), t('col_username'), t('col_email'), t('col_report_server'), t('col_report_language'), t('col_status'), t('col_created'), t('col_actions')].map(h => (
-                <th key={h} style={s.th}>{h}</th>
-              ))}
+              <th style={{ ...s.th, ...s.thNum }}>{t('col_sno')}</th>
+              <th style={s.th}>{t('col_name')}</th>
             </tr>
           </thead>
           <tbody>
             {clients.length === 0 ? (
-              <tr><td colSpan={9} style={s.empty}>{t('empty_no_clients')}</td></tr>
-            ) : clients.map((c, i) => (
-              <tr key={c.USER_ID} style={i % 2 === 0 ? s.rowEven : s.rowOdd}>
-                <td style={s.td}>{i + 1}</td>
-                <td style={s.td}>{c.NAME}</td>
-                <td style={s.td}>{c.USER_NAME}</td>
-                <td style={s.td}>{c.EMAIL}</td>
-                <td style={s.td}>{SERVER_LABEL_KEYS[c.REPORT_SERVER] ? t(SERVER_LABEL_KEYS[c.REPORT_SERVER]) : c.REPORT_SERVER}</td>
-                <td style={s.td}>{t(`lang_name_${(c.REPORT_LANGUAGE || 'en').toLowerCase()}`)}</td>
-                <td style={s.td}>
-                  <span style={{ ...s.badge, background: c.IS_ACTIVE ? '#e8f5e9' : '#fce4ec', color: c.IS_ACTIVE ? '#2e7d32' : '#c62828' }}>
-                    {c.IS_ACTIVE ? t('badge_active') : t('badge_inactive')}
-                  </span>
-                </td>
-                <td style={s.td}>{new Date(c.CREATED_AT).toLocaleDateString()}</td>
-                <td style={s.td}>
-                  <button style={s.actionBtn} onClick={() => { setEditId(c.USER_ID); reset({ name: c.NAME, user_name: c.USER_NAME, report_language: (c.REPORT_LANGUAGE || 'EN').toLowerCase() }); setShowForm(true); }}>{t('action_edit')}</button>
-                  <button style={{ ...s.actionBtn, background: '#fff3e0', color: '#e65100' }} onClick={() => handleToggleActive(c)}>
-                    {c.IS_ACTIVE ? t('action_disable') : t('action_enable')}
-                  </button>
-                  <button style={{ ...s.actionBtn, background: '#e3f2fd', color: '#1565c0' }} onClick={() => setShowPwdForm(c.USER_ID)}>{t('action_pwd')}</button>
-                  <button style={{ ...s.actionBtn, background: '#fce4ec', color: '#c62828' }} onClick={() => handleDelete(c.USER_ID)}>{t('action_delete')}</button>
-                </td>
-              </tr>
-            ))}
+              <tr><td colSpan={2} style={s.empty}>{t('empty_no_clients')}</td></tr>
+            ) : clients.map((c, i) => {
+              const open = expandedId === c.USER_ID;
+              const debugOn = c.DEBUG_ENABLED === 1;
+              const background = i % 2 === 0 ? s.rowEven : s.rowOdd;
+              return (
+                <Fragment key={c.USER_ID}>
+                  <tr style={{ ...background, ...s.rowClickable }} onClick={() => setExpandedId(open ? null : c.USER_ID)}>
+                    <td style={{ ...s.td, ...s.tdNum }}>{i + 1}</td>
+                    <td style={s.td}>
+                      <button type="button" style={s.nameBtn} aria-expanded={open} aria-controls={`user-details-${c.USER_ID}`}>
+                        <span style={s.chevron} aria-hidden="true">{open ? '▾' : '▸'}</span>
+                        {c.NAME}
+                      </button>
+                    </td>
+                  </tr>
+                  {open && (
+                    <tr style={background}>
+                      <td colSpan={2} style={s.detailsCell}>
+                        <div id={`user-details-${c.USER_ID}`} style={s.details}>
+                          <div style={s.facts}>
+                            <Fact label={t('col_username')} value={c.USER_NAME} />
+                            <Fact label={t('col_email')} value={c.EMAIL} />
+                            <Fact label={t('col_report_server')} value={SERVER_LABEL_KEYS[c.REPORT_SERVER] ? t(SERVER_LABEL_KEYS[c.REPORT_SERVER]) : c.REPORT_SERVER} />
+                            <Fact label={t('col_report_language')} value={t(`lang_name_${(c.REPORT_LANGUAGE || 'en').toLowerCase()}`)} />
+                            <Fact label={t('col_status')}>
+                              <span style={{ ...s.badge, background: c.IS_ACTIVE ? '#e8f5e9' : '#fce4ec', color: c.IS_ACTIVE ? '#2e7d32' : '#c62828' }}>
+                                {c.IS_ACTIVE ? t('badge_active') : t('badge_inactive')}
+                              </span>
+                            </Fact>
+                            <Fact label={t('debug_label')}>
+                              <span style={{ ...s.badge, background: debugOn ? '#ede7f6' : 'var(--surface-muted)', color: debugOn ? '#4527a0' : 'var(--text-muted)' }}>
+                                {debugOn ? `🐞 ${t('debug_enabled')}` : t('debug_disabled')}
+                              </span>
+                            </Fact>
+                            <Fact label={t('col_created')} value={new Date(c.CREATED_AT).toLocaleDateString()} />
+                          </div>
+                          <div style={s.actions}>
+                            <button style={s.actionBtn} onClick={() => { setEditId(c.USER_ID); reset({ name: c.NAME, user_name: c.USER_NAME, report_language: (c.REPORT_LANGUAGE || 'EN').toLowerCase() }); setShowForm(true); showFormCard('user-form'); }}>{t('action_edit')}</button>
+                            <button style={{ ...s.actionBtn, background: '#fff3e0', color: '#e65100' }} onClick={() => handleToggleActive(c)}>
+                              {c.IS_ACTIVE ? t('action_disable') : t('action_enable')}
+                            </button>
+                            <button style={{ ...s.actionBtn, background: '#e3f2fd', color: '#1565c0' }} onClick={() => { setShowPwdForm(c.USER_ID); showFormCard('user-pwd-form'); }}>{t('action_pwd')}</button>
+                            <button style={{ ...s.actionBtn, background: '#fce4ec', color: '#c62828' }} onClick={() => handleDelete(c.USER_ID)}>{t('action_delete')}</button>
+                            <button style={{ ...s.actionBtn, background: '#ede7f6', color: '#4527a0' }} onClick={() => handleToggleDebug(c)}>
+                              🐞 {debugOn ? t('action_debug_disable') : t('action_debug_enable')}
+                            </button>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -227,6 +287,7 @@ const s = {
   page:        { padding:'32px' },
   header:      { display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'24px' },
   heading:     { fontSize:'22px', fontWeight:700, color:'var(--heading)', margin:0 },
+  hint:        { margin:'-12px 0 16px', fontSize:'13px', color:'var(--text-muted)' },
   addBtn:      { padding:'10px 20px', background:'#1976d2', color:'#fff', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600 },
   formCard:    { background:'var(--surface)', borderRadius:'10px', padding:'24px', marginBottom:'24px', boxShadow:'0 2px 10px rgba(0,0,0,0.08)' },
   formTitle:   { margin:'0 0 16px', fontSize:'16px', fontWeight:700, color:'var(--heading)' },
@@ -241,7 +302,19 @@ const s = {
   tableWrap:   { overflowX:'auto' },
   table:       { width:'100%', borderCollapse:'collapse', background:'var(--surface)', borderRadius:'10px', overflow:'hidden', boxShadow:'0 2px 10px rgba(0,0,0,0.08)' },
   th:          { padding:'12px 16px', background:'#1976d2', color:'#fff', textAlign:'left', fontSize:'13px', fontWeight:600 },
+  thNum:       { width:'70px', textAlign:'center' },
   td:          { padding:'12px 16px', fontSize:'13px', color:'var(--text-body)', textAlign:'left' },
+  tdNum:       { width:'70px', textAlign:'center', color:'var(--text-faint)', fontWeight:600 },
+  rowClickable:{ cursor:'pointer' },
+  nameBtn:     { display:'inline-flex', alignItems:'center', gap:'8px', padding:0, background:'none', border:'none', font:'inherit', fontSize:'14px', fontWeight:600, color:'var(--link)', cursor:'pointer', textAlign:'left' },
+  chevron:     { display:'inline-block', width:'12px', color:'var(--text-muted)' },
+  detailsCell: { padding:'0 16px 16px 86px' },
+  details:     { padding:'16px 18px', background:'var(--surface-muted)', borderRadius:'10px' },
+  facts:       { display:'grid', gridTemplateColumns:'repeat(auto-fill, minmax(200px, 1fr))', gap:'14px 24px', marginBottom:'16px' },
+  fact:        { minWidth:0 },
+  factLabel:   { fontSize:'11px', fontWeight:700, color:'var(--text-muted)', textTransform:'uppercase', letterSpacing:'0.4px', marginBottom:'3px' },
+  factValue:   { fontSize:'13.5px', color:'var(--text-body)', wordBreak:'break-word' },
+  actions:     { display:'flex', flexWrap:'wrap', gap:'6px 0', paddingTop:'14px', borderTop:'1px solid var(--border)' },
   rowEven:     { background:'var(--surface)' },
   rowOdd:      { background:'var(--surface-alt)' },
   empty:       { padding:'24px', textAlign:'center', color:'var(--text-faint)' },

@@ -183,8 +183,26 @@
   "lang_name_vi": "Vietnamien",
   "lang_name_am": "Amharique",
 
+  "menu_profile": "Profil",
   "theme_appearance": "Apparence",
   "theme_appearance_desc": "Choisissez l'apparence du portail sur cet appareil.",
   "theme_light": "Clair",
-  "theme_dark": "Sombre"
+  "theme_dark": "Sombre",
+  "debug_label": "Débogage",
+  "debug_disabled": "Désactivé",
+  "debug_enabled": "Activé",
+  "trace_view": "Voir la trace",
+  "trace_download": "Télécharger le PDF",
+  "toast_trace_failed": "Impossible de charger la trace.",
+  "toast_trace_downloaded": "PDF de la trace téléchargé.",
+  "col_trace": "Trace",
+  "toast_trace_missing": "Aucune trace n'est enregistrée pour cette entrée.",
+  "action_debug_enable": "Activer le débogage",
+  "action_debug_disable": "Désactiver le débogage",
+  "toast_debug_on": "Débogage activé pour cet utilisateur",
+  "toast_debug_off": "Débogage désactivé pour cet utilisateur",
+  "action_generate_failed": "Échec de la génération",
+  "action_print_failed": "Échec de l'impression",
+  "sub_click_user_details": "Cliquez sur un nom pour voir les détails et les actions de l'utilisateur.",
+  "warn_fill_mandatory": "Veuillez renseigner la valeur de : {{fields}}"
 }

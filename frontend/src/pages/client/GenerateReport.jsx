@@ -45,9 +45,30 @@ function toHTMLDateValue(value) {
   return '';
 }
 
-function ParamField({ param, value, onChange }) {
+// "All" in a multi-select is the single value '*' (the server expands it to every value of
+// the list, or to NULL — see resolveAllValueParams). Works out what a multi-select holds after
+// the user ticks or unticks something. `selected` is the array MUI reports after the click.
+function nextMultiValue(previous, selected, allValues, hasAllOption) {
+  const wasAll = previous.includes('*');
+  const nowAll = selected.includes('*');
+  if (!hasAllOption) {
+    // No "All" entry: '*' is only the "nothing chosen" stand-in.
+    const next = nowAll && selected.length > 1 ? selected.filter((v) => v !== '*') : selected;
+    return next.length === 0 ? ['*'] : next;
+  }
+  const everyPrev = allValues.length > 0 && allValues.every((v) => previous.includes(v));
+  if (!wasAll && nowAll) return everyPrev ? [] : ['*']; // clicked "All": select everything (or clear, if already everything)
+  if (wasAll && !nowAll) return [];                      // unticked "All": clear
+  if (wasAll && nowAll && selected.length > 1) {         // unticked one value while "All" was on: keep the rest
+    const toggled = selected.find((v) => v !== '*');
+    return allValues.filter((v) => v !== toggled);
+  }
+  return selected;
+}
+
+function ParamField({ param, value, onChange, error = false }) {
   const { t } = useLanguage();
-  const { name, label, dataType, UIType, multiValuesAllowed, lovLabels, values: lovValues, defaultValue, mandatory, useNullForAll } = param;
+  const { name, label, dataType, UIType, multiValuesAllowed, lovLabels, values: lovValues, defaultValue, mandatory, useNullForAll, selectAll } = param;
 
   const isLov = (UIType === 'menu' || UIType === 'check' || UIType === 'radio') && lovLabels?.length > 0;
   const isDate = dataType === 'date' || UIType === 'date';
@@ -66,25 +87,32 @@ function ParamField({ param, value, onChange }) {
     return idx >= 0 && lovLabels[idx] ? lovLabels[idx] : val;
   };
 
+  // The report defines this parameter with "Add 'Select All' Option": offer an "All" entry.
+  const allValues = (lovValues || []).filter((v) => v !== '' && v !== '*');
+  const hasAllOption = [true, 1, 'true', '1'].includes(selectAll) && !!multiValuesAllowed;
+
   if (isLov && isGlCode && multiValuesAllowed) {
-    const safeValue = (Array.isArray(value) ? value : (value ? [value] : [])).filter(v => v !== '*');
+    const raw = Array.isArray(value) ? value : (value ? [value] : []);
+    const isAll = raw.includes('*');
+    const everyChecked = allValues.length > 0 && allValues.every((v) => raw.includes(v));
+    const safeValue = hasAllOption ? raw : raw.filter(v => v !== '*');
     return (
       <Autocomplete
         multiple
         fullWidth
         disableCloseOnSelect
-        options={lovValues}
-        getOptionLabel={labelFor}
+        options={hasAllOption ? ['*', ...lovValues] : lovValues}
+        getOptionLabel={(v) => (v === '*' ? t('all') : labelFor(v))}
         value={safeValue}
-        onChange={(e, newValue) => onChange(name, newValue.length ? newValue : ['*'])}
+        onChange={(e, newValue) => onChange(name, nextMultiValue(raw, newValue, allValues, hasAllOption))}
         renderOption={(props, option) => (
           <li {...props} key={option}>
-            <Checkbox checked={safeValue.indexOf(option) > -1} />
-            <ListItemText primary={labelFor(option)} />
+            <Checkbox checked={option === '*' ? (isAll || everyChecked) : ((hasAllOption && isAll) || safeValue.indexOf(option) > -1)} />
+            <ListItemText primary={option === '*' ? t('all') : labelFor(option)} />
           </li>
         )}
         renderInput={(params) => (
-          <TextField {...params} label={displayLabel} InputLabelProps={{ shrink: true }} placeholder={t('search_gl_code_placeholder')} />
+          <TextField {...params} error={error} label={displayLabel} InputLabelProps={{ shrink: true }} placeholder={t('search_gl_code_placeholder')} />
         )}
       />
     );
@@ -99,7 +127,7 @@ function ParamField({ param, value, onChange }) {
         value={value || null}
         onChange={(e, newValue) => onChange(name, newValue || '')}
         renderInput={(params) => (
-          <TextField {...params} label={displayLabel} InputLabelProps={{ shrink: true }} placeholder={t('search_gl_code_placeholder')} />
+          <TextField {...params} error={error} label={displayLabel} InputLabelProps={{ shrink: true }} placeholder={t('search_gl_code_placeholder')} />
         )}
       />
     );
@@ -107,49 +135,33 @@ function ParamField({ param, value, onChange }) {
 
   if (isLov && multiValuesAllowed) {
     const safeValue = Array.isArray(value) ? value : (value ? [value] : []);
+    const isAll = safeValue.includes('*');
+    const everyChecked = allValues.length > 0 && allValues.every((v) => safeValue.includes(v));
     return (
-      <FormControl fullWidth>
+      <FormControl fullWidth error={error}>
         <InputLabel shrink id={`${name}-label`}>{displayLabel}</InputLabel>
         <Select
           multiple
           labelId={`${name}-label`}
           value={safeValue}
-          onChange={(e) => {
-            let selected = e.target.value;
- 
-            // Remove * when a real value is selected
-            if (selected.includes('*') && selected.length > 1) {
-              selected = selected.filter(v => v !== '*');
-            }
- 
-            // If everything is cleared, go back to *
-            if (selected.length === 0) {
-              selected = ['*'];
-            }
- 
-            onChange(name, selected);
-          }}
+          onChange={(e) => onChange(name, nextMultiValue(safeValue, e.target.value, allValues, hasAllOption))}
           input={<OutlinedInput label={displayLabel} notched />}
           renderValue={(selected) => {
-            if (selected.includes('*')) {
-              return <span>{t('all')}</span>;
-            }
- 
-            return selected
-              .map((val) => {
-                const idx = lovValues.findIndex((v) => v === val);
-                return idx >= 0 && lovLabels[idx]
-                  ? lovLabels[idx]
-                  : val;
-              })
-              .join(', ');
+            if (selected.includes('*') || (hasAllOption && everyChecked)) return <span>{t('all')}</span>;
+            return selected.map(labelFor).join(', ');
           }}
         >
+          {hasAllOption && (
+            <MenuItem key="*" value="*">
+              <Checkbox checked={isAll || everyChecked} indeterminate={!isAll && !everyChecked && safeValue.length > 0} />
+              <ListItemText primary={t('all')} />
+            </MenuItem>
+          )}
           {lovLabels.map((lbl, i) => {
             const val = lovValues[i] || lbl;
             return (
               <MenuItem key={val} value={val}>
-                <Checkbox checked={safeValue.indexOf(val) > -1} />
+                <Checkbox checked={(hasAllOption && isAll) || safeValue.indexOf(val) > -1} />
                 <ListItemText primary={lbl} />
               </MenuItem>
             );
@@ -164,6 +176,7 @@ function ParamField({ param, value, onChange }) {
       <TextField
         select
         fullWidth
+        error={error}
         label={displayLabel}
         value={value || ''}
         InputLabelProps={{ shrink: true }}
@@ -179,7 +192,7 @@ function ParamField({ param, value, onChange }) {
 
   if (isDate) {
     return (
-      <FormControl fullWidth>
+      <FormControl fullWidth error={error}>
         <InputLabel shrink htmlFor={`date-${name}`}>{displayLabel}</InputLabel>
         <OutlinedInput
           id={`date-${name}`}
@@ -201,6 +214,7 @@ function ParamField({ param, value, onChange }) {
   return (
     <TextField
       fullWidth
+      error={error}
       type={dataType === 'integer' || dataType === 'float' ? 'number' : 'text'}
       label={displayLabel}
       placeholder={defaultValue || ''}
@@ -216,6 +230,12 @@ const FORMATS = ['pdf', 'xlsx', 'html', 'csv', 'rtf', 'xml'];
 // Internal/system parameters that should never be shown as input fields —
 // they're still submitted with their default/current value when the report runs.
 const HIDDEN_PARAMS = ['PM_USER_ID', 'PM_ROLE_ID', 'PM_MODULE', 'REPORT_LANGUAGE'];
+const isVisibleParam = (p) => !HIDDEN_PARAMS.includes((p.name || '').toUpperCase());
+
+// "Has the user chosen/typed something?" — a multi-select counts only if it has an entry.
+const hasValue = (v) => (Array.isArray(v)
+  ? v.some((x) => x !== null && x !== undefined && String(x).trim() !== '')
+  : v !== null && v !== undefined && String(v).trim() !== '');
 
 export default function GenerateReport() {
   const { t, language } = useLanguage();
@@ -229,6 +249,8 @@ export default function GenerateReport() {
   const [action,       setAction]       = useState('');
   const [loading,      setLoading]      = useState(true);
   const [running,      setRunning]      = useState(false);
+  // Names of mandatory parameters the user left empty when pressing Generate/Print.
+  const [missing,      setMissing]      = useState([]);
 
   useEffect(() => {
     api.get('/client/modules')
@@ -254,6 +276,7 @@ export default function GenerateReport() {
     setActiveReport(report);
     setParams([]);
     setParamValues({});
+    setMissing([]);
     setAction(report.generateFlag ? 'preview' : report.printFlag ? 'download' : '');
     setLoading(true);
     try {
@@ -280,9 +303,27 @@ export default function GenerateReport() {
     finally  { setLoading(false); }
   };
 
-  const handleParamChange = (name, val) => setParamValues(prev => ({ ...prev, [name]: val }));
+  const handleParamChange = (name, val) => {
+    setParamValues(prev => ({ ...prev, [name]: val }));
+    setMissing(prev => (prev.includes(name) ? prev.filter(n => n !== name) : prev));
+  };
 
   const runReport = async (action) => {
+    // Every mandatory (asterisk) parameter needs a value before the report runs.
+    const empty = params.filter(p => p.mandatory && isVisibleParam(p) && !hasValue(paramValues[p.name]));
+    if (empty.length) {
+      setMissing(empty.map(p => p.name));
+      toast(t('warn_fill_mandatory', { fields: empty.map(p => p.label || p.name).join(', ') }), { icon: '⚠️' });
+      // Bring the first empty field into view.
+      const first = empty[0].name;
+      setTimeout(() => {
+        const cell = [...document.querySelectorAll('[data-param]')].find(el => el.dataset.param === first);
+        cell?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        cell?.querySelector('input, [role="combobox"], select, textarea')?.focus({ preventScroll: true });
+      }, 0);
+      return;
+    }
+    setMissing([]);
     setRunning(true);
     try {
       const paramPayload = params.map(p => ({
@@ -329,7 +370,9 @@ export default function GenerateReport() {
         URL.revokeObjectURL(url);
       }
       toast.success(action === 'preview' ? t('toast_report_opened_success') : t('toast_report_downloaded_success'));
-    } catch { toast.error(t('toast_run_report_failed')); }
+    } catch {
+      toast.error(t('toast_run_report_failed'));
+    }
     finally  { setRunning(false); }
   };
 
@@ -433,14 +476,14 @@ export default function GenerateReport() {
           <div style={s.panel}>
             <h3 style={s.panelTitle}>{t('parameters')}</h3>
             {(() => {
-              const visibleParams = params.filter(p => !HIDDEN_PARAMS.includes((p.name || '').toUpperCase()));
+              const visibleParams = params.filter(isVisibleParam);
               return visibleParams.length === 0 ? (
                 <p style={s.empty}>{t('msg_no_parameters')}</p>
               ) : (
                 <div style={s.paramGrid}>
                   {visibleParams.map(p => (
-                    <div key={p.name} style={s.paramCell}>
-                      <ParamField param={p} value={paramValues[p.name]} onChange={handleParamChange} />
+                    <div key={p.name} data-param={p.name} style={s.paramCell}>
+                      <ParamField param={p} value={paramValues[p.name]} onChange={handleParamChange} error={missing.includes(p.name)} />
                     </div>
                   ))}
                 </div>

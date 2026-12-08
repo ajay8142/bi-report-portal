@@ -183,8 +183,26 @@
   "lang_name_vi": "الفيتنامية",
   "lang_name_am": "الأمهرية",
 
+  "menu_profile": "الملف الشخصي",
   "theme_appearance": "المظهر",
   "theme_appearance_desc": "اختر مظهر البوابة على هذا الجهاز.",
   "theme_light": "فاتح",
-  "theme_dark": "داكن"
+  "theme_dark": "داكن",
+  "debug_label": "التصحيح",
+  "debug_disabled": "معطّل",
+  "debug_enabled": "مفعّل",
+  "trace_view": "عرض السجل",
+  "trace_download": "تنزيل PDF",
+  "toast_trace_failed": "تعذّر تحميل السجل.",
+  "toast_trace_downloaded": "تم تنزيل ملف PDF للسجل.",
+  "col_trace": "سجل التتبع",
+  "toast_trace_missing": "لا يوجد سجل تتبع محفوظ لهذا الإدخال.",
+  "action_debug_enable": "تفعيل التصحيح",
+  "action_debug_disable": "تعطيل التصحيح",
+  "toast_debug_on": "تم تفعيل التصحيح لهذا المستخدم",
+  "toast_debug_off": "تم تعطيل التصحيح لهذا المستخدم",
+  "action_generate_failed": "فشل الإنشاء",
+  "action_print_failed": "فشلت الطباعة",
+  "sub_click_user_details": "انقر على الاسم لعرض تفاصيل المستخدم والإجراءات.",
+  "warn_fill_mandatory": "يرجى إدخال قيمة: {{fields}}"
 }
