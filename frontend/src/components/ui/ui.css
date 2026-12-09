@@ -1,0 +1,324 @@
+/* =============================================================================
+   Shared UI pieces: status chips, loading skeletons, empty states, buttons for
+   them, and the portal's (subtle) motion. Colours come from the tokens in
+   theme.css, so everything follows the light/dark theme and the brand colour.
+   ============================================================================= */
+
+/* ---- Screen-reader-only text ------------------------------------------------ */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---- Icons: directional ones mirror in right-to-left languages ---------------- */
+[dir='rtl'] .icon-flip {
+  transform: scaleX(-1);
+}
+
+/* A line of text with an icon in front of it (breadcrumbs, table name cells). */
+.icon-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* ---- Status chips ------------------------------------------------------------ */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--tone-neutral-bg);
+  color: var(--tone-neutral-fg);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.chip__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.chip--success { background: var(--tone-success-bg); color: var(--tone-success-fg); }
+.chip--danger  { background: var(--tone-danger-bg);  color: var(--tone-danger-fg); }
+.chip--warning { background: var(--tone-warning-bg); color: var(--tone-warning-fg); }
+.chip--info    { background: var(--tone-info-bg);    color: var(--tone-info-fg); }
+.chip--purple  { background: var(--tone-purple-bg);  color: var(--tone-purple-fg); }
+.chip--teal    { background: var(--tone-teal-bg);    color: var(--tone-teal-fg); }
+
+/* ---- Buttons used by the empty / error states ---------------------------------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 18px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, transform 0.08s;
+}
+
+.btn:active { transform: translateY(1px); }
+
+.btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.btn--primary {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+.btn--primary:hover { background: var(--brand-strong); }
+
+.btn--ghost {
+  background: transparent;
+  border-color: var(--border-strong);
+  color: var(--text-body);
+}
+
+.btn--ghost:hover { background: var(--row-hover); }
+
+/* ---- Empty states --------------------------------------------------------------- */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 44px 20px;
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+  border-radius: 12px;
+  text-align: center;
+  animation: fade-up 0.3s ease-out both;
+}
+
+.empty--bare {
+  padding: 24px 12px;
+  background: transparent;
+  border: 0;
+}
+
+.empty__icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 16px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+[data-theme='dark'] .empty__icon { color: var(--link); }
+
+.empty__icon--danger  { background: var(--tone-danger-bg);  color: var(--tone-danger-fg); }
+.empty__icon--warning { background: var(--tone-warning-bg); color: var(--tone-warning-fg); }
+.empty__icon--neutral { background: var(--tone-neutral-bg); color: var(--tone-neutral-fg); }
+
+.empty__title {
+  color: var(--heading);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.empty__hint {
+  max-width: 420px;
+  margin-top: 6px;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.empty__action { margin-top: 18px; }
+
+/* ---- Loading skeletons ------------------------------------------------------------ */
+.sk {
+  display: block;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--sk-base) 25%, var(--sk-shine) 50%, var(--sk-base) 75%);
+  background-size: 200% 100%;
+  animation: sk-shimmer 1.3s ease-in-out infinite;
+}
+
+.sk-table-wrap {
+  overflow-x: auto;
+}
+
+/* Mirrors the portal's real tables (brand header, 12px/16px cells) so nothing
+   shifts when the data arrives. */
+.sk-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--surface);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+}
+
+.sk-table th {
+  padding: 12px 16px;
+  background: var(--table-head-bg);
+  color: var(--table-head-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: start;
+}
+
+.sk-table td {
+  padding: 16px;
+  height: 45px;
+}
+
+.sk-table tbody tr:nth-child(even) { background: var(--surface-alt); }
+
+.sk-table .sk-num {
+  width: 70px;
+  text-align: center;
+}
+
+.sk-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 20px;
+}
+
+.sk-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 24px;
+  background: var(--surface);
+  border-radius: 10px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+}
+
+.sk-panel {
+  padding: 4px 0;
+}
+
+.sk-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 20px;
+}
+
+@keyframes sk-shimmer {
+  from { background-position: 200% 0; }
+  to   { background-position: -200% 0; }
+}
+
+/* =============================================================================
+   Motion — short, quiet, and off for anyone who asks their OS for less of it.
+   ============================================================================= */
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: none; }
+}
+
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(-4px) scale(0.97); }
+  to   { opacity: 1; transform: none; }
+}
+
+@keyframes row-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+/* A page fades and rises a few pixels when you navigate to it. */
+.page-enter {
+  animation: fade-up 0.28s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+/* Something that opens in place (a user's details row, a panel). */
+.reveal {
+  animation: fade-up 0.22s ease-out both;
+}
+
+/* Dropdowns / popovers. */
+.pop-in {
+  animation: pop-in 0.14s ease-out both;
+  transform-origin: top right;
+}
+
+[dir='rtl'] .pop-in { transform-origin: top left; }
+
+/* Tables: rows fade in one after another (first ten), and hover is smooth. */
+.data-table tbody tr {
+  animation: row-in 0.3s ease-out both;
+  transition: background-color 0.15s ease;
+}
+
+.data-table tbody tr:nth-child(2)  { animation-delay: 0.03s; }
+.data-table tbody tr:nth-child(3)  { animation-delay: 0.06s; }
+.data-table tbody tr:nth-child(4)  { animation-delay: 0.09s; }
+.data-table tbody tr:nth-child(5)  { animation-delay: 0.12s; }
+.data-table tbody tr:nth-child(6)  { animation-delay: 0.15s; }
+.data-table tbody tr:nth-child(7)  { animation-delay: 0.18s; }
+.data-table tbody tr:nth-child(8)  { animation-delay: 0.21s; }
+.data-table tbody tr:nth-child(9)  { animation-delay: 0.24s; }
+.data-table tbody tr:nth-child(n+10) { animation-delay: 0.27s; }
+
+/* Cards that respond to the pointer (Dashboard tiles). */
+.lift {
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.lift:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.14);
+}
+
+/* The page's own buttons (the ones that carry no class of their own and are styled
+   inline) get a press/hover response. :where() keeps this at zero specificity, so
+   any component with its own button styles (navbar, trace viewer, .btn) wins. */
+:where(button:not([class]):not(:disabled)) {
+  transition: filter 0.15s ease, transform 0.08s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+
+:where(button:not([class]):not(:disabled)):hover {
+  filter: brightness(0.94);
+}
+
+:where(button:not([class]):not(:disabled)):active {
+  transform: translateY(1px);
+}
+
+:where(button:not([class])):focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+[data-theme='dark'] :where(button:not([class])):focus-visible {
+  outline-color: var(--link);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

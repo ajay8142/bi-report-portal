@@ -1,15 +1,15 @@
 import { useLanguage } from '../context/LanguageContext';
 import { ReportEngineProvider, useReportEngine } from '../context/ReportEngineContext';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import Topbar from './Topbar';
 
 const navItems = [
-  { to: '/admin/dashboard',    icon: '📊', key: 'nav_dashboard'      },
-  { to: '/admin/view-reports', icon: '📁', key: 'nav_view_reports'   },
-  { to: '/admin/clients',      icon: '👥', key: 'nav_users'          },
-  { to: '/admin/assign',       icon: '🔗', key: 'nav_assign_reports' },
-  { to: '/admin/logs',         icon: '🕒', key: 'nav_report_logs'    },
+  { to: '/admin/dashboard',    icon: 'dashboard', key: 'nav_dashboard'      },
+  { to: '/admin/view-reports', icon: 'folder',    key: 'nav_view_reports'   },
+  { to: '/admin/clients',      icon: 'users',     key: 'nav_users'          },
+  { to: '/admin/assign',       icon: 'assign',    key: 'nav_assign_reports' },
+  { to: '/admin/logs',         icon: 'history',   key: 'nav_report_logs'    },
 ];
 
 // value = the REPORT_ENGINE this app's backend understands (see
@@ -32,6 +32,7 @@ export default function AdminLayout() {
 function AdminLayoutContent() {
   const { t } = useLanguage();
   const { engine, setEngine } = useReportEngine();
+  const { pathname } = useLocation();
 
   const handleEditionChange = async (e) => {
     try {
@@ -57,7 +58,10 @@ function AdminLayoutContent() {
       </Topbar>
 
       <main style={s.main}>
-        <Outlet />
+        {/* Keyed by route so each page fades in when you navigate to it */}
+        <div key={pathname} className="page-enter">
+          <Outlet />
+        </div>
       </main>
     </div>
   );

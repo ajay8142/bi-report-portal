@@ -13,6 +13,10 @@ import {
   OutlinedInput,
   Autocomplete,
 } from '@mui/material';
+import Icon from '../../components/ui/Icon';
+import IconLabel from '../../components/ui/IconLabel';
+import EmptyState from '../../components/ui/EmptyState';
+import { PanelSkeleton, TableSkeleton } from '../../components/ui/Skeleton';
 
 // Looks up the browser's actual public IP (server-side req.ip is unreliable behind
 // NAT/proxies). Tries a couple of providers with a short timeout so a slow/blocked
@@ -386,33 +390,38 @@ export default function GenerateReport() {
           style={activeModule ? s.crumbLink : s.crumbCurrent}
           onClick={() => { setActiveModule(null); setActiveReport(null); setReports([]); setParams([]); }}
         >
-          📁 {t('modules')}
+          <IconLabel icon="folder" tone="brand">{t('modules')}</IconLabel>
         </span>
         {activeModule && (
           <>
-            <span style={s.sep}> › </span>
+            <Icon name="chevron" style={s.sep} />
             <span
               style={activeReport ? s.crumbLink : s.crumbCurrent}
               onClick={() => { setActiveReport(null); setParams([]); }}
             >
-              📂 {activeModule.displayName}
+              <IconLabel icon="folderOpen" tone="brand">{activeModule.displayName}</IconLabel>
             </span>
           </>
         )}
         {activeReport && (
           <>
-            <span style={s.sep}> › </span>
-            <span style={s.crumbCurrent}>📄 {activeReport.displayName}</span>
+            <Icon name="chevron" style={s.sep} />
+            <span style={s.crumbCurrent}><IconLabel icon="report" tone="brand">{activeReport.displayName}</IconLabel></span>
           </>
         )}
       </div>
 
-      {loading && <p style={s.loading}>{t('loading')}</p>}
+      {loading && (activeReport
+        ? <div style={s.panel}><PanelSkeleton /></div>
+        : <TableSkeleton headers={[t('col_sno'), activeModule ? t('col_report_name') : t('col_module_name')]} />
+      )}
 
       {/* Modules Table */}
-      {!activeModule && !loading && (
+      {!activeModule && !loading && (modules.length === 0 ? (
+        <EmptyState icon="folderEmpty" title={t('empty_no_modules_assigned')} hint={t('empty_hint_contact_admin')} />
+      ) : (
         <div style={s.tableWrap}>
-          <table style={s.table}>
+          <table className="data-table" style={s.table}>
             <thead>
               <tr>
                 <th style={{ ...s.th, ...s.thNum }}>{t('col_sno')}</th>
@@ -420,9 +429,7 @@ export default function GenerateReport() {
               </tr>
             </thead>
             <tbody>
-              {modules.length === 0 ? (
-                <tr><td colSpan={2} style={s.empty}>{t('empty_no_modules_assigned')}</td></tr>
-              ) : modules.map((mod, i) => (
+              {modules.map((mod, i) => (
                 <tr
                   key={mod.absolutePath}
                   style={{ ...(i % 2 === 0 ? s.rowEven : s.rowOdd), cursor: 'pointer' }}
@@ -431,18 +438,20 @@ export default function GenerateReport() {
                   onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? 'var(--surface)' : 'var(--surface-alt)'}
                 >
                   <td style={{ ...s.td, ...s.tdNum }}>{i + 1}</td>
-                  <td style={s.td}>📂 {mod.displayName}</td>
+                  <td style={s.td}><IconLabel icon="folderOpen" tone="brand">{mod.displayName}</IconLabel></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      )}
+      ))}
 
       {/* Reports Table */}
-      {activeModule && !activeReport && !loading && (
+      {activeModule && !activeReport && !loading && (reports.length === 0 ? (
+        <EmptyState icon="folderEmpty" title={t('empty_no_reports_assigned')} hint={t('empty_hint_contact_admin')} />
+      ) : (
         <div style={s.tableWrap}>
-          <table style={s.table}>
+          <table className="data-table" style={s.table}>
             <thead>
               <tr>
                 <th style={{ ...s.th, ...s.thNum }}>{t('col_sno')}</th>
@@ -450,9 +459,7 @@ export default function GenerateReport() {
               </tr>
             </thead>
             <tbody>
-              {reports.length === 0 ? (
-                <tr><td colSpan={2} style={s.empty}>{t('empty_no_reports_assigned')}</td></tr>
-              ) : reports.map((r, i) => (
+              {reports.map((r, i) => (
                 <tr
                   key={r.absolutePath}
                   style={{ ...(i % 2 === 0 ? s.rowEven : s.rowOdd), cursor: 'pointer' }}
@@ -461,13 +468,13 @@ export default function GenerateReport() {
                   onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? 'var(--surface)' : 'var(--surface-alt)'}
                 >
                   <td style={{ ...s.td, ...s.tdNum }}>{i + 1}</td>
-                  <td style={s.td}>📄 {r.displayName}</td>
+                  <td style={s.td}><IconLabel icon="report">{r.displayName}</IconLabel></td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
-      )}
+      ))}
 
       {/* Parameters & Output */}
       {activeReport && !loading && (
@@ -478,7 +485,7 @@ export default function GenerateReport() {
             {(() => {
               const visibleParams = params.filter(isVisibleParam);
               return visibleParams.length === 0 ? (
-                <p style={s.empty}>{t('msg_no_parameters')}</p>
+                <EmptyState bare icon="tune" tone="neutral" title={t('msg_no_parameters')} />
               ) : (
                 <div style={s.paramGrid}>
                   {visibleParams.map(p => (
@@ -534,10 +541,14 @@ export default function GenerateReport() {
                   onClick={() => runReport(action)}
                   disabled={running}
                 >
-                  {running ? t('running') : action === 'download' ? `🖨 ${t('word_print')}` : `👁 ${t('word_generate')}`}
+                  {running
+                    ? t('running')
+                    : action === 'download'
+                      ? <><Icon name="print" /> {t('word_print')}</>
+                      : <><Icon name="view" /> {t('word_generate')}</>}
                 </button>
               ) : (
-                <p style={s.empty}>{t('msg_no_actions_available')}</p>
+                <EmptyState bare icon="block" tone="neutral" title={t('msg_no_actions_available')} />
               )}
             </div>
           </div>
@@ -550,20 +561,18 @@ export default function GenerateReport() {
 const s = {
   page:       { padding: '32px' },
   heading:    { fontSize: '22px', fontWeight: 700, color: 'var(--heading)', marginBottom: '8px', textAlign: 'center' },
-  breadcrumb: { marginBottom: '16px', fontSize: '14px' },
+  breadcrumb: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '2px', marginBottom: '16px', fontSize: '14px' },
   crumbLink:  { cursor: 'pointer', color: 'var(--link)', fontWeight: 600 },
   crumbCurrent:{ color: 'var(--text-body)', fontWeight: 600 },
-  sep:        { margin: '0 6px', color: 'var(--text-sep)' },
-  loading:    { color: 'var(--text-muted)' },
+  sep:        { margin: '0 4px', color: 'var(--text-sep)' },
   tableWrap:  { overflowX: 'auto' },
   table:      { width: '100%', borderCollapse: 'collapse', background: 'var(--surface)', borderRadius: '10px', overflow: 'hidden', boxShadow: '0 2px 10px rgba(0,0,0,0.08)' },
-  th:         { padding: '12px 16px', background: '#1976d2', color: '#fff', textAlign: 'left', fontSize: '13px', fontWeight: 600 },
+  th:         { padding: '12px 16px', background: 'var(--table-head-bg)', color: 'var(--table-head-text)', textAlign: 'left', fontSize: '13px', fontWeight: 600 },
   thNum:      { width: '70px', textAlign: 'center' },
   td:         { padding: '12px 16px', fontSize: '13px', color: 'var(--text-body)', verticalAlign: 'middle' , textAlign: 'left'},
   tdNum:      { width: '70px', textAlign: 'center', color: 'var(--text-faint)', fontWeight: 600 },
   rowEven:    { background: 'var(--surface)' },
   rowOdd:     { background: 'var(--surface-alt)' },
-  empty:      { padding: '24px', textAlign: 'center', color: 'var(--text-faint)' },
   panel:      { background: 'var(--surface)', borderRadius: '10px', boxShadow: '0 2px 10px rgba(0,0,0,0.08)', padding: '24px' },
   panelTitle: { fontSize: '15px', fontWeight: 700, color: 'var(--heading)', marginBottom: '20px', textAlign: 'center' },
   paramGrid:  { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: '20px' },
@@ -574,5 +583,5 @@ const s = {
   select:     { padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-strong)', fontSize: '14px', color: 'var(--text-body)', background: 'var(--surface)', cursor: 'pointer' },
   staticValue:{ padding: '10px 14px', borderRadius: '8px', border: '1px solid var(--border-soft)', fontSize: '14px', color: 'var(--text-body)', background: 'var(--page-bg)' },
   runWrap:    { display: 'flex', justifyContent: 'center' },
-  runBtn:     { padding: '12px 36px', background: '#1976d2', color: '#fff', border: 'none', borderRadius: '8px', fontSize: '15px', fontWeight: 700, cursor: 'pointer' },
+  runBtn:     { display: 'inline-flex', alignItems: 'center', gap: '8px', padding: '12px 36px', background: 'var(--brand)', color: 'var(--on-brand)', border: 'none', borderRadius: '8px', fontSize: '15px', fontWeight: 700, cursor: 'pointer' },
 };

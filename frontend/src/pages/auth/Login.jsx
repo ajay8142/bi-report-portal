@@ -41,7 +41,7 @@ export default function Login() {
     // Pinned to the light theme: the card is translucent white over a fixed
     // dark gradient, so it must not pick up the dark theme's light-on-dark text.
     <div style={s.page} data-theme="light">
-      <div style={s.card}>
+      <div className="page-enter" style={s.card}>
         <div style={s.logoWrap}>
           <img src={profinchLogo} alt="Profinch" style={s.logo} />
           <h2 style={s.title}>{t('app_name')}</h2>
@@ -71,20 +71,20 @@ const s = {
   page:  {
     minHeight:'100vh', display:'flex', alignItems:'center', justifyContent:'center',
     background:`
-      radial-gradient(ellipse at 15% 20%,  rgba(21,101,192,0.75)  0%, transparent 45%),
-      radial-gradient(ellipse at 70% 10%,  rgba(198,40,40,0.65)   0%, transparent 45%),
-      radial-gradient(ellipse at 85% 80%,  rgba(106,27,154,0.75)  0%, transparent 45%),
+      radial-gradient(ellipse at 15% 20%,  rgba(0,112,184,0.75)   0%, transparent 45%),
+      radial-gradient(ellipse at 70% 10%,  rgba(232,32,40,0.60)   0%, transparent 45%),
+      radial-gradient(ellipse at 85% 80%,  rgba(144,40,136,0.75)  0%, transparent 45%),
       #0a0f1e
     `.replace(/\s+/g,' '),
   },
   card:  { background:'rgba(255,255,255,0.95)', padding:'40px', borderRadius:'16px', boxShadow:'0 8px 40px rgba(0,0,0,0.4)', width:'100%', maxWidth:'400px', backdropFilter:'blur(8px)' },
   logoWrap: { textAlign:'center', marginBottom:'16px' },
   logo:     { height:'56px', objectFit:'contain' },
-  title:    { margin:'10px 0 0', fontSize:'22px', fontWeight:700, color:'#1E3A5F' },
+  title:    { margin:'10px 0 0', fontSize:'22px', fontWeight:700, color:'var(--heading)' },
   sub:   { textAlign:'center', color:'#888', marginBottom:'28px', fontSize:'14px' },
   field: { marginBottom:'16px' },
   label: { display:'block', marginBottom:'6px', fontSize:'13px', fontWeight:600, color:'#333' },
   input: { width:'100%', padding:'10px 12px', border:'1px solid #ddd', borderRadius:'8px', fontSize:'14px', boxSizing:'border-box' },
   err:   { color:'#e53935', fontSize:'12px', marginTop:'4px', display:'block' },
-  btn:   { width:'100%', padding:'12px', background:'#1976d2', color:'#fff', border:'none', borderRadius:'8px', fontSize:'15px', fontWeight:600, cursor:'pointer', marginTop:'4px' },
+  btn:   { width:'100%', padding:'12px', background:'var(--brand)', color:'var(--on-brand)', border:'none', borderRadius:'8px', fontSize:'15px', fontWeight:600, cursor:'pointer', marginTop:'4px' },
 };

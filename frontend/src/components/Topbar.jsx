@@ -4,11 +4,12 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useTheme } from '../context/ThemeContext';
 import profinchLogo from '../assets/profinchlogo.png';
+import Icon from './ui/Icon';
 import './Topbar.css';
 
 const THEME_OPTIONS = [
-  { value: 'light', icon: '☀️', key: 'theme_light' },
-  { value: 'dark',  icon: '🌙', key: 'theme_dark'  },
+  { value: 'light', icon: 'light', key: 'theme_light' },
+  { value: 'dark',  icon: 'dark',  key: 'theme_dark'  },
 ];
 
 // The user's name in the navbar, with a dropdown: Profile · Appearance · Logout.
@@ -63,15 +64,15 @@ function UserMenu({ profilePath }) {
         aria-expanded={open}
         onClick={() => (pinned ? close() : setPinned(true))}
       >
-        <span aria-hidden="true">👤</span>
+        <Icon name="account" />
         <span className="topbar-user-name">{user?.name}</span>
         <span className="topbar-caret" aria-hidden="true" />
       </button>
 
       {open && (
-        <div className="topbar-menu" role="menu">
+        <div className="topbar-menu pop-in" role="menu">
           <NavLink to={profilePath} className="topbar-menu-item" role="menuitem" onClick={close}>
-            <span aria-hidden="true">👤</span> {t('menu_profile')}
+            <Icon name="person" /> {t('menu_profile')}
           </NavLink>
 
           <button
@@ -81,13 +82,13 @@ function UserMenu({ profilePath }) {
             aria-expanded={showThemes}
             onClick={() => setShowThemes(v => !v)}
           >
-            <span aria-hidden="true">🎨</span> {t('theme_appearance')}
+            <Icon name="palette" /> {t('theme_appearance')}
             <span className="topbar-menu-value">{t(`theme_${theme}`)}</span>
             <span className={`topbar-menu-chevron${showThemes ? ' is-open' : ''}`} aria-hidden="true" />
           </button>
 
           {showThemes && (
-            <div className="topbar-menu-sub" role="group" aria-label={t('theme_appearance')}>
+            <div className="topbar-menu-sub reveal" role="group" aria-label={t('theme_appearance')}>
               {THEME_OPTIONS.map(opt => {
                 const active = theme === opt.value;
                 return (
@@ -99,8 +100,8 @@ function UserMenu({ profilePath }) {
                     aria-checked={active}
                     onClick={() => setTheme(opt.value)}
                   >
-                    <span aria-hidden="true">{opt.icon}</span> {t(opt.key)}
-                    {active && <span className="topbar-menu-check" aria-hidden="true">✓</span>}
+                    <Icon name={opt.icon} /> {t(opt.key)}
+                    {active && <Icon name="check" className="topbar-menu-check" />}
                   </button>
                 );
               })}
@@ -115,7 +116,7 @@ function UserMenu({ profilePath }) {
             role="menuitem"
             onClick={() => { close(); logout(); }}
           >
-            <span aria-hidden="true">🚪</span> {t('logout')}
+            <Icon name="logout" /> {t('logout')}
           </button>
         </div>
       )}
@@ -137,7 +138,7 @@ export default function Topbar({ navItems, profilePath, children }) {
       <nav className="topbar-nav">
         {navItems.map(n => (
           <NavLink key={n.to} to={n.to} className="topbar-link">
-            <span>{n.icon}</span> {t(n.key)}
+            <Icon name={n.icon} /> {t(n.key)}
           </NavLink>
         ))}
       </nav>

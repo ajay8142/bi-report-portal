@@ -3,6 +3,10 @@ import api from '../../api/axiosInstance';
 import toast from 'react-hot-toast';
 import { useReportEngine } from '../../context/ReportEngineContext';
 import { useLanguage } from '../../context/LanguageContext';
+import Icon from '../../components/ui/Icon';
+import IconLabel from '../../components/ui/IconLabel';
+import EmptyState from '../../components/ui/EmptyState';
+import { TableSkeleton } from '../../components/ui/Skeleton';
 
 export default function ViewReports() {
   const { engine } = useReportEngine();
@@ -52,32 +56,37 @@ export default function ViewReports() {
       {activeModule && (
         <div style={s.breadcrumb}>
           <span style={s.crumbLink} onClick={() => { setActiveModule(null); setReports([]); }}>
-            📁 {t('all_modules')}
+            <IconLabel icon="folder" tone="brand">{t('all_modules')}</IconLabel>
           </span>
-          <span style={s.sep}> › </span>
-          <span style={s.crumbCurrent}>📂 {activeModule.displayName}</span>
+          <Icon name="chevron" style={s.sep} />
+          <span style={s.crumbCurrent}><IconLabel icon="folderOpen" tone="brand">{activeModule.displayName}</IconLabel></span>
         </div>
       )}
 
-      {loading && <p style={s.loading}>{t('loading')}</p>}
+      {loading && (
+        <TableSkeleton headers={[t('col_sno'), activeModule ? t('col_report_name') : t('col_module_name')]} />
+      )}
 
       {!loading && loadError && (
-        <div style={s.emptyState}>
-          <div style={{ fontSize:'48px' }}>⚠️</div>
-          <p>{t('error_bip_slow_retry')}</p>
-          <button
-            style={s.retryBtn}
-            onClick={() => loadError === 'reports' ? loadReports(activeModule) : loadModules()}
-          >
-            {t('btn_retry')}
-          </button>
-        </div>
+        <EmptyState
+          icon="warning"
+          tone="warning"
+          title={t('error_bip_slow_retry')}
+          action={
+            <button
+              className="btn btn--primary"
+              onClick={() => loadError === 'reports' ? loadReports(activeModule) : loadModules()}
+            >
+              <Icon name="refresh" /> {t('btn_retry')}
+            </button>
+          }
+        />
       )}
 
       {/* Modules list */}
       {!activeModule && !loading && modules.length > 0 && (
         <div style={s.tableWrap}>
-          <table style={s.table}>
+          <table className="data-table" style={s.table}>
             <thead>
               <tr>
                 <th style={{ ...s.th, ...s.thNum }}>{t('col_sno')}</th>
@@ -94,7 +103,7 @@ export default function ViewReports() {
                   onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? 'var(--surface)' : 'var(--surface-alt)'}
                 >
                   <td style={{ ...s.td, ...s.tdNum }}>{i + 1}</td>
-                  <td style={s.td}>📂 {mod.displayName}</td>
+                  <td style={s.td}><IconLabel icon="folderOpen" tone="brand">{mod.displayName}</IconLabel></td>
                 </tr>
               ))}
             </tbody>
@@ -103,9 +112,11 @@ export default function ViewReports() {
       )}
 
       {/* Reports list */}
-      {activeModule && !loading && !loadError && (
+      {activeModule && !loading && !loadError && (reports.length === 0 ? (
+        <EmptyState icon="folderEmpty" title={t('empty_no_reports_found_in_module')} />
+      ) : (
         <div style={s.tableWrap}>
-          <table style={s.table}>
+          <table className="data-table" style={s.table}>
             <thead>
               <tr>
                 <th style={{ ...s.th, ...s.thNum }}>{t('col_sno')}</th>
@@ -113,25 +124,19 @@ export default function ViewReports() {
               </tr>
             </thead>
             <tbody>
-              {reports.length === 0 ? (
-                <tr><td colSpan={2} style={s.empty}>{t('empty_no_reports_found_in_module')}</td></tr>
-              ) : reports.map((r, i) => (
+              {reports.map((r, i) => (
                 <tr key={r.absolutePath} style={i % 2 === 0 ? s.rowEven : s.rowOdd}>
                   <td style={{ ...s.td, ...s.tdNum }}>{i + 1}</td>
-                  <td style={s.td}>📄 {r.displayName}</td>
+                  <td style={s.td}><IconLabel icon="report">{r.displayName}</IconLabel></td>
                 </tr>
               ))}
-            
             </tbody>
           </table>
         </div>
-      )}
+      ))}
 
       {!loading && !loadError && !activeModule && modules.length === 0 && (
-        <div style={s.emptyState}>
-          <div style={{ fontSize:'48px' }}>📊</div>
-          <p>{t('no_modules_found_period')}</p>
-        </div>
+        <EmptyState icon="folderEmpty" title={t('no_modules_found_period')} />
       )}
     </div>
   );
@@ -141,12 +146,10 @@ const s = {
   page:         { padding:'32px' },
   header:       { display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:'24px' },
   heading:      { fontSize:'22px', fontWeight:700, color:'var(--heading)', margin:0 },
-  breadcrumb:   { marginBottom:'20px', fontSize:'14px', color:'var(--text-2)' },
+  breadcrumb:   { display:'flex', alignItems:'center', flexWrap:'wrap', gap:'2px', marginBottom:'20px', fontSize:'14px', color:'var(--text-2)' },
   crumbLink:    { cursor:'pointer', color:'var(--link)', fontWeight:600 },
-  sep:          { margin:'0 6px', color:'var(--text-sep)' },
+  sep:          { margin:'0 4px', color:'var(--text-sep)', verticalAlign:'middle' },
   crumbCurrent: { color:'var(--text-body)', fontWeight:600 },
-  loading:      { color:'var(--text-muted)', padding:'20px 0' },
-  retryBtn:     { marginTop:'12px', padding:'8px 20px', background:'#1976d2', color:'#fff', border:'none', borderRadius:'6px', cursor:'pointer', fontSize:'13px', fontWeight:600 },
   grid:         { display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(200px,1fr))', gap:'16px' },
   card:         { background:'var(--surface)', borderRadius:'10px', padding:'20px', boxShadow:'0 2px 10px rgba(0,0,0,0.08)', cursor:'pointer', textAlign:'center', transition:'transform 0.15s', border:'1px solid var(--border-soft)' },
   cardIcon:     { fontSize:'32px', marginBottom:'8px' },
@@ -154,13 +157,11 @@ const s = {
   cardPath:     { fontSize:'11px', color:'var(--text-faint)' },
   tableWrap:    { overflowX:'auto' },
   table:        { width:'100%', borderCollapse:'collapse', background:'var(--surface)', borderRadius:'10px', overflow:'hidden', boxShadow:'0 2px 10px rgba(0,0,0,0.08)' },
-  th:           { padding:'12px 16px', background:'#1976d2', color:'#fff', textAlign:'left', fontSize:'13px', fontWeight:600 },
+  th:           { padding:'12px 16px', background:'var(--table-head-bg)', color:'var(--table-head-text)', textAlign:'left', fontSize:'13px', fontWeight:600 },
   thNum:        { width:'60px', textAlign:'center' },
   td:           { padding:'12px 16px', fontSize:'13px', color:'var(--text-body)', verticalAlign:'middle', textAlign:'left' },
   tdNum:        { width:'60px', textAlign:'center', color:'var(--text-faint)', fontWeight:600 },
   tdPath:       { color:'var(--text-muted)', fontSize:'12px' },
   rowEven:      { background:'var(--surface)' },
   rowOdd:       { background:'var(--surface-alt)' },
-  empty:        { padding:'24px', textAlign:'center', color:'var(--text-faint)' },
-  emptyState:   { textAlign:'center', padding:'60px 0', color:'var(--text-faint)' },
 };

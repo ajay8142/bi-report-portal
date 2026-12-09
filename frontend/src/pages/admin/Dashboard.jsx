@@ -3,6 +3,8 @@ import api from '../../api/axiosInstance';
 import toast from 'react-hot-toast';
 import { useReportEngine } from '../../context/ReportEngineContext';
 import { useLanguage } from '../../context/LanguageContext';
+import Icon from '../../components/ui/Icon';
+import { CardSkeleton } from '../../components/ui/Skeleton';
 
 export default function Dashboard() {
   const { engine } = useReportEngine();
@@ -22,8 +24,8 @@ export default function Dashboard() {
   }, [engine]);
 
   const cards = [
-    { label: t('card_total_reports'), value: data.totalReports,  color:'#388e3c', icon:'📄' },
-    { label: t('card_total_clients'), value: data.totalClients,  color:'#f57c00', icon:'👥' },
+    { label: t('card_total_reports'), value: data.totalReports, edge:'var(--brand)',        text:'var(--link)',         tint:'var(--brand-soft)',      icon:'report' },
+    { label: t('card_total_clients'), value: data.totalClients, edge:'var(--brand-purple)', text:'var(--brand-purple)', tint:'var(--tone-purple-bg)', icon:'users'  },
   ];
 
   return (
@@ -37,12 +39,12 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {loading ? <p>{t('loading')}</p> : (
+      {loading ? <CardSkeleton count={cards.length} /> : (
         <div style={s.grid}>
           {cards.map(c => (
-            <div key={c.label} style={{ ...s.card, borderTop:`4px solid ${c.color}` }}>
-              <div style={s.icon}>{c.icon}</div>
-              <div style={{ ...s.val, color: c.color }}>{c.value}</div>
+            <div key={c.label} className="lift" style={{ ...s.card, borderTop:`4px solid ${c.edge}` }}>
+              <div style={{ ...s.icon, background: c.tint, color: c.text }}><Icon name={c.icon} size={26} /></div>
+              <div style={{ ...s.val, color: c.text }}>{c.value}</div>
               <div style={s.lbl}>{c.label}</div>
             </div>
           ))}
@@ -55,13 +57,13 @@ export default function Dashboard() {
 const s = {
   page:          { padding:'32px' },
   heading:       { fontSize:'22px', fontWeight:700, marginBottom:'24px', color:'var(--heading)' },
-  hero:          { background:'linear-gradient(135deg,#1976d2 0%,#1E3A5F 100%)', borderRadius:'14px', padding:'32px', marginBottom:'28px', color:'#fff', boxShadow:'0 4px 18px rgba(25,118,210,0.25)', textAlign:'center' },
+  hero:          { background:'linear-gradient(135deg, var(--brand) 0%, var(--nav-bg) 100%)', borderRadius:'14px', padding:'32px', marginBottom:'28px', color:'#fff', boxShadow:'0 4px 18px rgba(0,112,184,0.25)', textAlign:'center' },
   heroText:      { maxWidth:'760px', margin:'0 auto' },
-  heroTitle:     { fontSize:'26px', fontWeight:800, margin:'0 0 10px' },
+  heroTitle:     { fontSize:'26px', fontWeight:800, margin:'0 0 10px', color:'#fff' },
   heroSubtitle:  { fontSize:'15px', lineHeight:1.6, margin:0, color:'rgba(255,255,255,0.88)' },
   grid:    { display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(200px,1fr))', gap:'20px' },
   card:    { background:'var(--surface)', borderRadius:'10px', padding:'24px', boxShadow:'0 2px 12px rgba(0,0,0,0.08)', textAlign:'center' },
-  icon:    { fontSize:'32px', marginBottom:'8px' },
+  icon:    { display:'inline-grid', placeItems:'center', width:'52px', height:'52px', borderRadius:'50%', marginBottom:'6px' },
   val:     { fontSize:'40px', fontWeight:800, margin:'4px 0' },
   lbl:     { color:'var(--text-3)', fontSize:'14px', fontWeight:500 },
 };

@@ -3,6 +3,8 @@ import { Link, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api from '../../api/axiosInstance';
 import { downloadTracePdf, saveBlob, fallbackTraceName } from '../../utils/trace';
+import Icon from '../../components/ui/Icon';
+import { PanelSkeleton } from '../../components/ui/Skeleton';
 import './TraceViewer.css';
 
 // The debug trace of one report run: every API call and database query it made,
@@ -349,7 +351,7 @@ function TraceViewer({ logId }) {
       </div>
     );
   }
-  if (!trace) return <div className="tv-page" dir="ltr" lang="en"><p className="tv-muted">Loading trace…</p></div>;
+  if (!trace) return <div className="tv-page" dir="ltr" lang="en"><PanelSkeleton fields={3} /></div>;
 
   const failed = trace.status === 'failed';
   const running = trace.status === 'running';
@@ -397,8 +399,8 @@ function TraceViewer({ logId }) {
         </div>
 
         <div className="tv-actions">
-          <button type="button" className="tv-btn" onClick={downloadPdf} disabled={busy}>⬇ Download PDF</button>
-          <button type="button" className="tv-btn tv-btn--ghost" onClick={downloadJson}>⬇ Download JSON</button>
+          <button type="button" className="tv-btn" onClick={downloadPdf} disabled={busy}><Icon name="download" /> Download PDF</button>
+          <button type="button" className="tv-btn tv-btn--ghost" onClick={downloadJson}><Icon name="download" /> Download JSON</button>
           {rewrites.length > 0 && (
             <button type="button" className="tv-btn tv-btn--ghost" aria-expanded={showQueries} aria-controls="tv-queries" onClick={() => setShowQueries((v) => !v)}>
               ⇄ {showQueries ? 'Hide' : 'View'} original vs restricted SQL

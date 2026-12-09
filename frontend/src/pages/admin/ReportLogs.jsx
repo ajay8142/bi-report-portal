@@ -4,6 +4,11 @@ import toast from 'react-hot-toast';
 import { useReportEngine } from '../../context/ReportEngineContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { downloadTracePdf, openTraceViewer } from '../../utils/trace';
+import Icon from '../../components/ui/Icon';
+import IconLabel from '../../components/ui/IconLabel';
+import EmptyState from '../../components/ui/EmptyState';
+import { TableSkeleton } from '../../components/ui/Skeleton';
+import { ActionChip, FormatChip } from '../../components/ui/StatusChip';
 
 function formatDateTime(raw) {
   if (!raw) return '—';
@@ -13,15 +18,6 @@ function formatDateTime(raw) {
     day: '2-digit', month: 'short', year: 'numeric',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true,
   });
-}
-
-// GENERATE / PRINT are normal runs. A run that failed while Debug was on is logged
-// as GENERATE_FAILED / PRINT_FAILED so its trace can still be opened.
-function actionBadge(action, t, s) {
-  if (action === 'GENERATE_FAILED') return { style: s.failedBadge, label: `⚠ ${t('action_generate_failed')}` };
-  if (action === 'PRINT_FAILED')    return { style: s.failedBadge, label: `⚠ ${t('action_print_failed')}` };
-  if (action === 'GENERATE')        return { style: s.generateBadge, label: `👁 ${t('word_generate')}` };
-  return { style: s.printBadge, label: `🖨 ${t('word_print')}` };
 }
 
 export default function ReportLogs() {
@@ -87,21 +83,21 @@ export default function ReportLogs() {
       {!selectedClient ? (
         <>
           <p style={s.sub}>{t('sub_select_user_history')}</p>
+          {loadingClients ? (
+            <TableSkeleton headers={[t('col_sno'), t('col_name')]} />
+          ) : clients.length === 0 ? (
+            <EmptyState icon="personOff" title={t('empty_no_users')} />
+          ) : (
           <div style={s.tableWrap}>
-            <table style={s.table}>
+            <table className="data-table" style={s.table}>
               <thead>
                 <tr>
                   <th style={{ ...s.th, ...s.thNum }}>{t('col_sno')}</th>
-                  <th style={s.th}>{t('col_user_name')}</th>
-                  <th style={s.th}>{t('col_email')}</th>
+                  <th style={s.th}>{t('col_name')}</th>
                 </tr>
               </thead>
               <tbody>
-                {loadingClients ? (
-                  <tr><td colSpan={3} style={s.empty}>{t('loading')}</td></tr>
-                ) : clients.length === 0 ? (
-                  <tr><td colSpan={3} style={s.empty}>{t('empty_no_users')}</td></tr>
-                ) : clients.map((c, i) => (
+                {clients.map((c, i) => (
                   <tr
                     key={c.USER_ID}
                     style={{ ...(i % 2 === 0 ? s.rowEven : s.rowOdd), cursor: 'pointer' }}
@@ -110,20 +106,20 @@ export default function ReportLogs() {
                     onMouseLeave={e => e.currentTarget.style.background = i % 2 === 0 ? 'var(--surface)' : 'var(--surface-alt)'}
                   >
                     <td style={{ ...s.td, ...s.tdNum }}>{i + 1}</td>
-                    <td style={s.td}>👤 {c.NAME}</td>
-                    <td style={{ ...s.td, color: 'var(--text-muted)' }}>{c.EMAIL}</td>
+                    <td style={s.td}><IconLabel icon="person">{c.NAME}</IconLabel></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          )}
         </>
       ) : (
         <>
           <div style={s.clientHeader}>
-            <button style={s.backBtn} onClick={() => { setSelectedClient(null); setRows([]); }}>← {t('back')}</button>
+            <button style={s.backBtn} onClick={() => { setSelectedClient(null); setRows([]); }}><Icon name="back" /> {t('back')}</button>
             <div style={s.clientInfo}>
-              <strong>{selectedClient.NAME}</strong> — {selectedClient.EMAIL}
+              <strong>{selectedClient.NAME}</strong>
             </div>
           </div>
 
@@ -138,12 +134,21 @@ export default function ReportLogs() {
           </div>
 
           {loadingHistory ? (
-            <p style={s.msg}>{t('loading')}</p>
+            <TableSkeleton headers={[t('col_sno'), t('col_report_name'), t('col_format'), t('col_action'), t('col_ip_address'), t('col_date_time')]} rows={6} />
           ) : filtered.length === 0 ? (
-            <p style={s.msg}>{search ? t('msg_no_matching_records') : t('msg_no_report_history')}</p>
+            search ? (
+              <EmptyState
+                icon="searchOff"
+                title={t('msg_no_matching_records')}
+                hint={t('empty_hint_try_search')}
+                action={<button className="btn btn--ghost" onClick={() => setSearch('')}>{t('btn_clear_search')}</button>}
+              />
+            ) : (
+              <EmptyState icon="history" title={t('msg_no_report_history')} />
+            )
           ) : (
             <div style={s.tableWrap}>
-              <table style={s.table}>
+              <table className="data-table" style={s.table}>
                 <thead>
                   <tr>
                     {[t('col_sno'), t('col_report_name'), t('col_format'), t('col_action'), t('col_ip_address'), t('col_date_time'), ...(hasTraces ? [t('col_trace')] : [])].map(h => (
@@ -156,14 +161,8 @@ export default function ReportLogs() {
                     <tr key={row.LOG_ID} style={i % 2 === 0 ? s.rowEven : s.rowOdd}>
                       <td style={{ ...s.td, ...s.tdNum }}>{filtered.length - i}</td>
                       <td style={s.td}>{row.REPORT_NAME || '—'}</td>
-                      <td style={s.td}>
-                        <span style={{ ...s.badge, ...s.fmtColor(row.FORMAT) }}>
-                          {(row.FORMAT || '—').toUpperCase()}
-                        </span>
-                      </td>
-                      <td style={s.td}>
-                        {(() => { const b = actionBadge(row.ACTION, t, s); return <span style={{ ...s.badge, ...b.style }}>{b.label}</span>; })()}
-                      </td>
+                      <td style={s.td}><FormatChip format={row.FORMAT} /></td>
+                      <td style={s.td}><ActionChip action={row.ACTION} /></td>
                       <td style={{ ...s.td, ...s.tdIp }}>{row.IP_ADDRESS || '—'}</td>
                       <td style={{ ...s.td, ...s.tdDate }}>{formatDateTime(row.CREATED_AT)}</td>
                       {hasTraces && (
@@ -171,7 +170,7 @@ export default function ReportLogs() {
                           {row.HAS_TRACE === 1 && (
                             <>
                               <button type="button" style={s.traceBtn} onClick={() => openTraceViewer(row.LOG_ID)}>
-                                👁 {t('trace_view')}
+                                <Icon name="view" /> {t('trace_view')}
                               </button>
                               <button
                                 type="button"
@@ -179,7 +178,7 @@ export default function ReportLogs() {
                                 onClick={() => downloadTrace(row)}
                                 disabled={traceBusy === row.LOG_ID}
                               >
-                                ⬇ {t('trace_download')}
+                                <Icon name="download" /> {t('trace_download')}
                               </button>
                             </>
                           )}
@@ -197,30 +196,19 @@ export default function ReportLogs() {
   );
 }
 
-const FORMAT_COLORS = {
-  pdf:  { background: '#fde8e8', color: '#c62828' },
-  xlsx: { background: '#e8f5e9', color: '#2e7d32' },
-  xls:  { background: '#e8f5e9', color: '#2e7d32' },
-  csv:  { background: '#e3f2fd', color: '#1565c0' },
-  html: { background: '#fff3e0', color: '#e65100' },
-  rtf:  { background: '#f3e5f5', color: '#6a1b9a' },
-  xml:  { background: '#e0f2f1', color: '#00695c' },
-};
-
 const s = {
   page:         { padding: '32px' },
   heading:      { fontSize: '22px', fontWeight: 700, color: 'var(--heading)', marginBottom: '8px' },
   sub:          { color: 'var(--text-3)', marginBottom: '20px' },
   clientHeader: { display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '16px', flexWrap: 'wrap' },
-  backBtn:      { padding: '8px 16px', background: 'var(--surface-muted)', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 600 },
+  backBtn:      { display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 16px', background: 'var(--surface-muted)', color: 'var(--text-body)', border: 'none', borderRadius: '8px', cursor: 'pointer', fontWeight: 600 },
   clientInfo:   { flex: 1, color: 'var(--text-body)', fontSize: '14px' },
   toolbar:      { display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '16px' },
   search:       { flex: 1, maxWidth: '340px', padding: '8px 14px', border: '1px solid var(--border)', borderRadius: '8px', fontSize: '14px', outline: 'none' },
   count:        { fontSize: '13px', color: 'var(--text-muted)' },
-  msg:          { color: 'var(--text-muted)', fontSize: '14px', marginTop: '20px' },
   tableWrap:    { overflowX: 'auto', background: 'var(--surface)', borderRadius: '10px', boxShadow: '0 2px 10px rgba(0,0,0,0.08)' },
   table:        { width: '100%', borderCollapse: 'collapse', background: 'var(--surface)', borderRadius: '10px', overflow: 'hidden' },
-  th:           { padding: '12px 16px', background: '#1976d2', color: '#fff', textAlign: 'left', fontSize: '13px', fontWeight: 600 },
+  th:           { padding: '12px 16px', background: 'var(--table-head-bg)', color: 'var(--table-head-text)', textAlign: 'left', fontSize: '13px', fontWeight: 600 },
   thNum:        { width: '70px', textAlign: 'center' },
   td:           { padding: '12px 16px', fontSize: '13px', color: 'var(--text-body)', verticalAlign: 'middle', textAlign: 'left' },
   tdNum:        { width: '70px', textAlign: 'center', color: 'var(--text-faint)', fontWeight: 600 },
@@ -228,12 +216,6 @@ const s = {
   tdDate:       { whiteSpace: 'nowrap', color: 'var(--text-2)' },
   rowEven:      { background: 'var(--surface)' },
   rowOdd:       { background: 'var(--surface-alt)' },
-  empty:        { padding: '24px', textAlign: 'center', color: 'var(--text-faint)' },
-  badge:        { display: 'inline-block', padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700 },
-  generateBadge:{ background: '#e8f5e9', color: '#2e7d32' },
-  printBadge:   { background: '#e3f2fd', color: '#1565c0' },
-  failedBadge:  { background: '#fde8e8', color: '#c62828' },
-  traceBtn:     { padding: '5px 10px', marginRight: '6px', background: '#e3f2fd', color: '#1565c0', border: 'none', borderRadius: '6px', cursor: 'pointer', fontSize: '12px', fontWeight: 600 },
-  traceBtnAlt:  { background: '#e8f5e9', color: '#2e7d32' },
-  fmtColor:     (fmt) => FORMAT_COLORS[(fmt || '').toLowerCase()] || { background: '#f0f0f0', color: '#555' },
+  traceBtn:     { display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '5px 10px', marginInlineEnd: '6px', background: 'var(--tone-info-bg)', color: 'var(--tone-info-fg)', border: 'none', borderRadius: '6px', cursor: 'pointer', fontSize: '12px', fontWeight: 600 },
+  traceBtnAlt:  { background: 'var(--tone-success-bg)', color: 'var(--tone-success-fg)' },
 };

@@ -19,14 +19,15 @@ function readStoredTheme() {
 }
 
 // GenerateReport's parameter form is built with MUI, which brings its own
-// palette. Light keeps MUI's defaults (unchanged look); dark is tied to the
-// same colours as theme.css so those fields and their popups match the page.
+// palette. Both modes use the same brand blue as theme.css (--brand / --link), and
+// dark is tied to the same surface colours so those fields and their popups match
+// the page.
 const muiThemes = {
-  light: createTheme({ palette: { mode: 'light' } }),
+  light: createTheme({ palette: { mode: 'light', primary: { main: '#0070B8' } } }),
   dark: createTheme({
     palette: {
       mode: 'dark',
-      primary: { main: '#63B3ED' },
+      primary: { main: '#5BB4EE' },
       background: { default: '#0B1623', paper: '#13263B' },
       text: { primary: '#E2E8F0', secondary: '#A0AEC0' },
       divider: '#2D4560',

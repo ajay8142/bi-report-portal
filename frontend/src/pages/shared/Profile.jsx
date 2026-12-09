@@ -4,6 +4,9 @@ import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import api from '../../api/axiosInstance';
 import toast from 'react-hot-toast';
+import Icon from '../../components/ui/Icon';
+import StatusChip from '../../components/ui/StatusChip';
+import { PanelSkeleton, Skeleton } from '../../components/ui/Skeleton';
 
 // Shared by the admin (/admin/profile) and user (/client/profile) layouts.
 // The light/dark Appearance setting lives in the navbar's user menu (Topbar.jsx).
@@ -43,7 +46,17 @@ export default function Profile() {
     }
   };
 
-  if (!profile) return <div style={s.page}><p>{t('loading')}</p></div>;
+  if (!profile) {
+    return (
+      <div style={s.page}>
+        <Skeleton width={160} height={24} radius="8px" style={{ marginBottom: 24 }} />
+        <div style={s.card}>
+          <div style={s.avatarWrap}><Skeleton width={80} height={80} radius="50%" style={{ display: 'inline-block' }} /></div>
+          <PanelSkeleton fields={4} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div style={s.page}>
@@ -64,7 +77,7 @@ export default function Profile() {
           </div>
           <div style={s.infoItem}>
             <span style={s.infoLabel}>{t('role')}</span>
-            <span style={{ ...s.badge, background:'#e3f2fd', color:'#1565c0' }}>{profile.ROLE === 'CLIENT' ? 'USER' : profile.ROLE}</span>
+            <span><StatusChip tone="info">{profile.ROLE === 'CLIENT' ? 'USER' : profile.ROLE}</StatusChip></span>
           </div>
           <div style={s.infoItem}>
             <span style={s.infoLabel}>{t('report_language')}</span>
@@ -77,14 +90,14 @@ export default function Profile() {
         </div>
         <div style={s.actions}>
           <button style={s.pwdBtn} onClick={() => setShowPwd(!showPwd)}>
-            {showPwd ? t('cancel') : `🔒 ${t('change_password')}`}
+            {showPwd ? t('cancel') : <><Icon name="lock" /> {t('change_password')}</>}
           </button>
           <button style={s.logoutBtn} onClick={logout}>{t('logout')}</button>
         </div>
       </div>
 
       {showPwd && (
-        <div style={s.formCard}>
+        <div className="reveal" style={s.formCard}>
           <h3 style={s.formTitle}>{t('change_password')}</h3>
           <form onSubmit={handleSubmit(onChangePwd)}>
             <div style={s.formRow}>
@@ -120,15 +133,14 @@ const s = {
   heading:   { fontSize:'22px', fontWeight:700, color:'var(--heading)', marginBottom:'24px', textAlign:'center', width:'100%' },
   card:      { background:'var(--surface)', borderRadius:'12px', padding:'32px', boxShadow:'0 2px 12px rgba(0,0,0,0.08)', width:'100%' },
   avatarWrap:{ textAlign:'center', marginBottom:'24px' },
-  avatar:    { width:'80px', height:'80px', borderRadius:'50%', background:'#1976d2', color:'#fff', display:'inline-flex', alignItems:'center', justifyContent:'center', fontSize:'36px', fontWeight:700 },
+  avatar:    { width:'80px', height:'80px', borderRadius:'50%', background:'var(--brand)', color:'var(--on-brand)', display:'inline-flex', alignItems:'center', justifyContent:'center', fontSize:'36px', fontWeight:700 },
   infoGrid:  { display:'grid', gridTemplateColumns:'1fr 1fr', gap:'20px', marginBottom:'24px' },
   infoItem:  { display:'flex', flexDirection:'column', gap:'4px' },
   infoLabel: { fontSize:'12px', color:'var(--text-muted)', fontWeight:600, textTransform:'uppercase', letterSpacing:'0.5px' },
   infoVal:   { fontSize:'16px', color:'var(--heading)', fontWeight:500 },
-  badge:     { display:'inline-block', padding:'4px 12px', borderRadius:'20px', fontSize:'13px', fontWeight:600 },
   actions:   { display:'flex', gap:'12px' },
-  pwdBtn:    { padding:'10px 20px', background:'#1976d2', color:'#fff', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600 },
-  logoutBtn: { padding:'10px 20px', background:'#fce4ec', color:'#c62828', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600 },
+  pwdBtn:    { display:'inline-flex', alignItems:'center', gap:'6px', padding:'10px 20px', background:'var(--brand)', color:'var(--on-brand)', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600 },
+  logoutBtn: { display:'inline-flex', alignItems:'center', gap:'6px', padding:'10px 20px', background:'var(--tone-danger-bg)', color:'var(--tone-danger-fg)', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600 },
   formCard:  { background:'var(--surface)', borderRadius:'12px', padding:'28px', boxShadow:'0 2px 12px rgba(0,0,0,0.08)', marginTop:'24px', width:'100%' },
   formTitle: { margin:'0 0 20px', fontSize:'16px', fontWeight:700, color:'var(--heading)' },
   formRow:   { display:'flex', gap:'16px', flexWrap:'wrap', marginBottom:'16px' },
@@ -136,5 +148,5 @@ const s = {
   label:     { display:'block', marginBottom:'6px', fontSize:'13px', fontWeight:600, color:'var(--text-body)' },
   input:     { width:'100%', padding:'10px 12px', border:'1px solid var(--border)', borderRadius:'8px', fontSize:'14px', boxSizing:'border-box' },
   err:       { color:'#e53935', fontSize:'12px', marginTop:'4px', display:'block' },
-  submitBtn: { padding:'10px 24px', background:'#1976d2', color:'#fff', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600 },
+  submitBtn: { padding:'10px 24px', background:'var(--brand)', color:'var(--on-brand)', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600 },
 };

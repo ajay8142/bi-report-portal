@@ -2,6 +2,9 @@ import { useState, useEffect } from 'react';
 import api from '../../api/axiosInstance';
 import toast from 'react-hot-toast';
 import { useLanguage } from '../../context/LanguageContext';
+import EmptyState from '../../components/ui/EmptyState';
+import { TableSkeleton } from '../../components/ui/Skeleton';
+import { ActionChip, FormatChip } from '../../components/ui/StatusChip';
 
 function formatDateTime(raw) {
   if (!raw) return '—';
@@ -11,15 +14,6 @@ function formatDateTime(raw) {
     day: '2-digit', month: 'short', year: 'numeric',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true,
   });
-}
-
-// GENERATE / PRINT are normal runs. A run that failed while Debug was on is logged
-// as GENERATE_FAILED / PRINT_FAILED so its trace can still be opened.
-function actionBadge(action, t, s) {
-  if (action === 'GENERATE_FAILED') return { style: s.failedBadge, label: `⚠ ${t('action_generate_failed')}` };
-  if (action === 'PRINT_FAILED')    return { style: s.failedBadge, label: `⚠ ${t('action_print_failed')}` };
-  if (action === 'GENERATE')        return { style: s.generateBadge, label: `👁 ${t('word_generate')}` };
-  return { style: s.printBadge, label: `🖨 ${t('word_print')}` };
 }
 
 export default function ReportHistory() {
@@ -35,6 +29,8 @@ export default function ReportHistory() {
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount
   }, []);
+
+  const HEADERS = [t('col_sno'), t('col_report_name'), t('col_format'), t('col_action'), t('col_date_time')];
 
   const filtered = rows.filter(row => {
     const q    = search.toLowerCase();
@@ -59,16 +55,25 @@ export default function ReportHistory() {
       </div>
 
       {loading ? (
-        <p style={s.msg}>{t('loading')}</p>
+        <TableSkeleton headers={HEADERS} rows={6} />
       ) : filtered.length === 0 ? (
-        <p style={s.msg}>{search ? t('msg_no_matching_records') : t('msg_no_report_history')}</p>
+        search ? (
+          <EmptyState
+            icon="searchOff"
+            title={t('msg_no_matching_records')}
+            hint={t('empty_hint_try_search')}
+            action={<button className="btn btn--ghost" onClick={() => setSearch('')}>{t('btn_clear_search')}</button>}
+          />
+        ) : (
+          <EmptyState icon="history" title={t('msg_no_report_history')} hint={t('empty_hint_history')} />
+        )
       ) : (
         <div style={s.tableWrap}>
-          <table style={s.table}>
+          <table className="data-table" style={s.table}>
             <thead>
               <tr>
-                {[t('col_sno'), t('col_report_name'), t('col_format'), t('col_action'), t('col_date_time')].map(h => (
-                  <th key={h} style={s.th}>{h}</th>
+                {HEADERS.map((h, i) => (
+                  <th key={h} style={i === 0 ? { ...s.th, ...s.thNum } : s.th}>{h}</th>
                 ))}
               </tr>
             </thead>
@@ -77,14 +82,8 @@ export default function ReportHistory() {
                 <tr key={row.LOG_ID} style={i % 2 === 0 ? s.rowEven : s.rowOdd}>
                   <td style={{ ...s.td, ...s.tdNum }}>{filtered.length - i}</td>
                   <td style={s.td}>{row.REPORT_NAME || '—'}</td>
-                  <td style={s.td}>
-                    <span style={{ ...s.badge, ...s.fmtColor(row.FORMAT) }}>
-                      {(row.FORMAT || '—').toUpperCase()}
-                    </span>
-                  </td>
-                  <td style={s.td}>
-                    {(() => { const b = actionBadge(row.ACTION, t, s); return <span style={{ ...s.badge, ...b.style }}>{b.label}</span>; })()}
-                  </td>
+                  <td style={s.td}><FormatChip format={row.FORMAT} /></td>
+                  <td style={s.td}><ActionChip action={row.ACTION} /></td>
                   <td style={{ ...s.td, ...s.tdDate }}>{formatDateTime(row.CREATED_AT)}</td>
                 </tr>
               ))}
@@ -96,16 +95,6 @@ export default function ReportHistory() {
   );
 }
 
-const FORMAT_COLORS = {
-  pdf:  { background: '#fde8e8', color: '#c62828' },
-  xlsx: { background: '#e8f5e9', color: '#2e7d32' },
-  xls:  { background: '#e8f5e9', color: '#2e7d32' },
-  csv:  { background: '#e3f2fd', color: '#1565c0' },
-  html: { background: '#fff3e0', color: '#e65100' },
-  rtf:  { background: '#f3e5f5', color: '#6a1b9a' },
-  xml:  { background: '#e0f2f1', color: '#00695c' },
-};
-
 const s = {
   page:         { padding: '32px' },
   heading:      { fontSize: '22px', fontWeight: 700, color: 'var(--heading)', marginBottom: '4px' },
@@ -113,19 +102,13 @@ const s = {
   toolbar:      { display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '16px' },
   search:       { flex: 1, maxWidth: '340px', padding: '8px 14px', border: '1px solid var(--border)', borderRadius: '8px', fontSize: '14px', outline: 'none' },
   count:        { fontSize: '13px', color: 'var(--text-muted)' },
-  msg:          { color: 'var(--text-muted)', fontSize: '14px', marginTop: '20px' },
   tableWrap:    { background: 'var(--surface)', borderRadius: '12px', boxShadow: '0 2px 12px rgba(0,0,0,0.07)', overflow: 'hidden' },
   table:        { width: '100%', borderCollapse: 'collapse', fontSize: '13px' },
-  th:           { padding: '12px 16px', textAlign: 'left', background: '#1E3A5F', color: '#fff', fontWeight: 600, fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.5px' },
+  th:           { padding: '12px 16px', textAlign: 'left', background: 'var(--table-head-bg)', color: 'var(--table-head-text)', fontWeight: 600, fontSize: '13px' },
+  thNum:        { width: '70px', textAlign: 'center' },
   td:           { padding: '11px 16px', color: 'var(--text-body)', verticalAlign: 'middle',textAlign: 'left', fontSize: '13px' },
-  tdNum:        { color: 'var(--text-faint)', width: '48px', textAlign: 'center' },
+  tdNum:        { color: 'var(--text-faint)', width: '70px', textAlign: 'center', fontWeight: 600 },
   tdDate:       { whiteSpace: 'nowrap', color: 'var(--text-2)' },
-  tdIp:         { whiteSpace: 'nowrap', color: 'var(--text-muted)', fontSize: '12px' },
   rowEven:      { background: 'var(--surface)' },
   rowOdd:       { background: 'var(--surface-alt)' },
-  badge:        { display: 'inline-block', padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 700 },
-  generateBadge:{ background: '#e8f5e9', color: '#2e7d32' },
-  printBadge:   { background: '#e3f2fd', color: '#1565c0' },
-  failedBadge:  { background: '#fde8e8', color: '#c62828' },
-  fmtColor:     (fmt) => FORMAT_COLORS[(fmt || '').toLowerCase()] || { background: '#f0f0f0', color: '#555' },
 };
