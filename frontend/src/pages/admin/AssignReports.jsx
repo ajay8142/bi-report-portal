@@ -44,13 +44,14 @@ export default function AssignReports() {
         api.get(`/admin/assignments/${client.USER_ID}`),
       ]);
       setModules(modRes.data.data);
-      // Build assignment map: reportPath -> { isEnabled, printFlag, generateFlag }
+      // Build assignment map: reportPath -> { isEnabled, printFlag, generateFlag, maskingFlag }
       const map = {};
       assignRes.data.data.forEach(a => {
         map[a.REPORT_PATH] = {
           isEnabled:    a.IS_ENABLED === 1,
           printFlag:    a.PRINT_FLAG === 'Y',
           generateFlag: a.GENERATE_FLAG === 'Y',
+          maskingFlag:  a.MASKING_FLAG === 'Y',
         };
       });
       setAssignments(map);
@@ -83,6 +84,7 @@ export default function AssignReports() {
         [report.absolutePath]: {
           ...prev[report.absolutePath],
           isEnabled: enabled,
+          // Masking is deliberately kept: switching a report off and on must not unmask it.
           ...(enabled ? {} : { printFlag: false, generateFlag: false }),
         },
       }));
@@ -90,8 +92,9 @@ export default function AssignReports() {
     } catch (err) { toast.error(err.response?.data?.message || t('toast_toggle_failed')); }
   };
 
+  const FLAG_KEYS = { PRINT: 'printFlag', GENERATE: 'generateFlag', MASKING: 'maskingFlag' };
   const toggleFlag = async (report, flag, value) => {
-    const key = flag === 'PRINT' ? 'printFlag' : 'generateFlag';
+    const key = FLAG_KEYS[flag];
     try {
       await api.put('/admin/assignments/flag', {
         clientId:   selectedClient.USER_ID,
@@ -104,6 +107,7 @@ export default function AssignReports() {
       });
       setAssignments(prev => ({ ...prev, [report.absolutePath]: { ...prev[report.absolutePath], [key]: value } }));
       if (flag === 'PRINT') toast.success(value ? t('toast_print_enabled') : t('toast_print_disabled'));
+      else if (flag === 'MASKING') toast.success(value ? t('toast_masking_enabled') : t('toast_masking_disabled'));
       else toast.success(value ? t('toast_generate_enabled') : t('toast_generate_disabled'));
     } catch (err) { toast.error(err.response?.data?.message || t('toast_toggle_failed')); }
   };
@@ -230,6 +234,7 @@ export default function AssignReports() {
                     <th style={{ ...s.th }}>{t('col_report_name')}</th>
                     <th style={{ ...s.th, textAlign:'center' }}>{t('col_print')}</th>
                     <th style={{ ...s.th, textAlign:'center' }}>{t('col_generate')}</th>
+                    <th style={{ ...s.th, textAlign:'center' }} title={t('masking_toggle_hint')}>{t('col_masking')}</th>
                     <th style={{ ...s.th}}>{t('col_assigned')}</th>
                   </tr>
                 </thead>
@@ -239,6 +244,7 @@ export default function AssignReports() {
                         const enabled      = !!entry.isEnabled;
                         const printFlag    = !!entry.printFlag;
                         const generateFlag = !!entry.generateFlag;
+                        const maskingFlag  = !!entry.maskingFlag;
                         return (
                           <tr key={r.absolutePath} style={i % 2 === 0 ? s.rowEven : s.rowOdd}>
                             <td style={{ ...s.td, ...s.tdNum }}>{i + 1}</td>
@@ -258,6 +264,17 @@ export default function AssignReports() {
                                   onChange={e => toggleFlag(r, 'GENERATE', e.target.checked)} />
                                 <span style={{ ...s.toggleTrack, background: generateFlag ? 'var(--brand)' : 'var(--border-strong)' }}>
                                   <span style={{ ...s.toggleThumb, left: generateFlag ? '20px' : '2px' }} />
+                                </span>
+                              </label>
+                            </td>
+                            <td style={{ ...s.td, textAlign:'center' }}>
+                              <label style={{ ...s.toggleWrap, opacity: enabled ? 1 : 0.5, cursor: enabled ? 'pointer' : 'not-allowed' }}
+                                title={t('masking_toggle_hint')}>
+                                <input type="checkbox" style={{ display:'none' }} checked={maskingFlag} disabled={!enabled}
+                                  aria-label={`${t('col_masking')} — ${r.displayName}`}
+                                  onChange={e => toggleFlag(r, 'MASKING', e.target.checked)} />
+                                <span style={{ ...s.toggleTrack, background: maskingFlag ? 'var(--brand-purple)' : 'var(--border-strong)' }}>
+                                  <span style={{ ...s.toggleThumb, left: maskingFlag ? '20px' : '2px' }} />
                                 </span>
                               </label>
                             </td>

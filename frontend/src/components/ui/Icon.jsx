@@ -35,6 +35,7 @@ const GLYPHS = {
   print:       '🖨',
   refresh:     '↻',
   report:      '📄',
+  shield:      '🛡️',
   searchOff:   '🔍',
   tune:        '⚙️',
   users:       '👥',

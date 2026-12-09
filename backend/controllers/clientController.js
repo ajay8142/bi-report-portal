@@ -4,6 +4,7 @@ const reportEngine = require('../config/reportEngine');
 const bipDataModelService = require('../services/bipDataModelService');
 const reportingToolService = require('../services/reportingToolService');
 const restrictionEngine = require('../services/restrictionEngine');
+const maskingEngine = require('../services/maskingEngine');
 const trace = require('../services/traceService');
 const { RETENTION_DAYS, WITHIN_RETENTION } = require('../services/logRetention');
 
@@ -414,7 +415,7 @@ async function runReportImpl(req, res) {
 
   // 1. Check DB using the exact path
   const check = await db.execute(
-    `SELECT ASSIGNMENT_ID FROM REPORT_ASSIGNMENTS
+    `SELECT ASSIGNMENT_ID, MASKING_FLAG FROM REPORT_ASSIGNMENTS
      WHERE USER_ID = :userId AND REPORT_PATH = :reportPath AND IS_ENABLED = 1`,
     { userId, reportPath }
   );
@@ -422,11 +423,28 @@ async function runReportImpl(req, res) {
   if (!check.rows.length)
     return res.status(403).json({ success: false, message: 'Access denied to this report' });
 
-  trace.step('engine', 'Access check passed — this report is assigned and enabled for the user');
+  const maskingOn = check.rows[0].MASKING_FLAG === 'Y';
+  trace.step('engine', 'Access check passed — this report is assigned and enabled for the user', { masking: maskingOn ? 'ON' : 'OFF' });
 
   try {
     const userResult = await db.execute(`SELECT USER_NAME, REPORT_LANGUAGE FROM USERS WHERE USER_ID = :userId`, { userId });
     const userName = userResult.rows[0]?.USER_NAME;
+
+    // Data masking for this user + report (the admin's Masking toggle on the
+    // assignment). Fails CLOSED: with masking on and no readable rules the
+    // run stops rather than showing unmasked values.
+    let masking = null;
+    if (maskingOn) {
+      let rules;
+      try {
+        rules = await maskingEngine.loadActiveRules();
+      } catch (err) {
+        throw new Error(`Masking is ON for this report but the masking rules could not be loaded (${err.message}) — refusing to show unmasked data.`);
+      }
+      masking = { rules };
+    } else {
+      trace.step('masking', 'Masking is OFF for this user + report assignment — values are shown in full', {});
+    }
 
     // Restrictions are resolved for THIS user's FLEXCUBE login, on BOTH
     // engines (real BIP via restricted-rows, and the ReportingTool engine via
@@ -543,7 +561,7 @@ async function runReportImpl(req, res) {
       const { sqlBinds } = await prepareSqlBinds({
         bip, oraclePath, finalParams, submitted: params, userName, narrowDefs: narrowToAllowed, receivedAtMs,
       });
-      const rowsByDataset = await restrictionEngine.getRestrictedDatasets(datasets, sqlBinds, userName);
+      const rowsByDataset = await restrictionEngine.getRestrictedDatasets(datasets, sqlBinds, userName, { masking });
       const datasetRows = datasets.map(ds => ({ name: ds.name, rows: rowsByDataset[ds.name] || [], groupNode: ds.groupNode }));
       const reportRawData = bipDataModelService.buildDataDsXml(datasetRows);
       trace.step('restriction', 'Rebuilt the restricted rows as BI Publisher dataset XML (reportRawData)', () => ({
@@ -586,7 +604,7 @@ async function runReportImpl(req, res) {
       }
       const sqlQueries = (rawDef.queries || []).filter((q) => q.sql && q.sql.trim());
       const rowsByQuery = await restrictionEngine.getRestrictedDatasets(
-        sqlQueries.map((q) => ({ name: q.id, sql: q.sql })), sqlBinds, userName
+        sqlQueries.map((q) => ({ name: q.id, sql: q.sql })), sqlBinds, userName, { masking }
       );
       const datasets = sqlQueries.map((q) => ({ name: q.id, rows: rowsByQuery[q.id] || [] }));
       result = await reportingToolService.renderReport({

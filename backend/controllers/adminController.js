@@ -1,6 +1,7 @@
 // ============================================================
 // backend/controllers/adminController.js
 // ============================================================
+const crypto   = require('crypto');
 const bcrypt   = require('bcryptjs');
 const oracledb = require('oracledb');
 const db       = require('../config/db');
@@ -191,7 +192,7 @@ exports.deleteClient = async (req, res) => {
 
 exports.getAssignments = async (req, res) => {
   const result = await db.execute(
-    `SELECT ASSIGNMENT_ID, MODULE_NAME, MODULE_PATH, REPORT_NAME, REPORT_PATH, IS_ENABLED, PRINT_FLAG, GENERATE_FLAG
+    `SELECT ASSIGNMENT_ID, MODULE_NAME, MODULE_PATH, REPORT_NAME, REPORT_PATH, IS_ENABLED, PRINT_FLAG, GENERATE_FLAG, MASKING_FLAG
      FROM REPORT_ASSIGNMENTS WHERE USER_ID=:clientId ORDER BY MODULE_NAME, REPORT_NAME`,
     { clientId: Number(req.params.clientId) }
   );
@@ -278,14 +279,18 @@ exports.toggleAssignment = async (req, res) => {
   res.json({ success: true, message: `Report ${isEnabled ? 'enabled' : 'disabled'}` });
 };
 
-// PUT /admin/assignments/flag — toggle PRINT_FLAG or GENERATE_FLAG (stored as 'Y'/'N'),
-// upserting the assignment row (defaulted disabled) if it doesn't exist yet.
+// PUT /admin/assignments/flag — toggle PRINT_FLAG, GENERATE_FLAG or MASKING_FLAG (stored
+// as 'Y'/'N'), upserting the assignment row (defaulted disabled) if it doesn't exist yet.
+// Disabling an assignment (toggleAssignment / disableAllAssignments) clears Print and
+// Generate but deliberately leaves MASKING_FLAG alone, so switching a report off and on
+// again can never quietly turn masking off.
+const FLAG_COLUMNS = { PRINT: 'PRINT_FLAG', GENERATE: 'GENERATE_FLAG', MASKING: 'MASKING_FLAG' };
 exports.setAssignmentFlag = async (req, res) => {
   const { clientId, moduleName, modulePath, reportName, reportPath, flag, value } = req.body;
-  if (!clientId || !reportPath || !['PRINT', 'GENERATE'].includes(flag))
-    return res.status(400).json({ success: false, message: 'clientId, reportPath and a valid flag (PRINT|GENERATE) are required' });
+  if (!clientId || !reportPath || !FLAG_COLUMNS[flag])
+    return res.status(400).json({ success: false, message: 'clientId, reportPath and a valid flag (PRINT|GENERATE|MASKING) are required' });
 
-  const column   = flag === 'PRINT' ? 'PRINT_FLAG' : 'GENERATE_FLAG';
+  const column   = FLAG_COLUMNS[flag];
   const flagValue = value ? 'Y' : 'N';
 
   const existing = await db.execute(
@@ -316,6 +321,112 @@ exports.disableAllAssignments = async (req, res) => {
     { clientId: Number(req.params.clientId) }
   );
   res.json({ success: true, message: 'All reports disabled' });
+};
+
+// ── Data masking rules (admin Masking page; used by services/maskingEngine.js) ──
+// One row per column name, each with its own mask type. Whether a user's run of a
+// report is masked is the assignment's MASKING_FLAG (setAssignmentFlag above).
+
+const maskingRuleOut = (r) => ({
+  ruleId: r.RULE_ID,
+  columnName: r.COLUMN_NAME,
+  maskType: r.MASK_TYPE,
+  showFirst: r.SHOW_FIRST,
+  showLast: r.SHOW_LAST,
+  maskChar: r.MASK_CHAR,
+  isActive: r.IS_ACTIVE === 1,
+  updatedAt: r.UPDATED_AT,
+});
+
+const maskingRuleBinds = (b) => ({
+  columnName: b.columnName,
+  maskType: b.maskType,
+  showFirst: b.showFirst || 0,
+  showLast: b.showLast || 0,
+  maskChar: b.maskChar || 'X',
+  isActive: b.isActive === false ? 0 : 1,
+});
+
+const duplicateColumn = (res, columnName) =>
+  res.status(409).json({ success: false, message: `A masking rule for ${columnName} already exists` });
+
+exports.getMaskingRules = async (req, res) => {
+  const r = await db.execute(
+    `SELECT RULE_ID, COLUMN_NAME, MASK_TYPE, SHOW_FIRST, SHOW_LAST, MASK_CHAR, IS_ACTIVE, UPDATED_AT
+     FROM MASKING_RULES ORDER BY COLUMN_NAME`
+  );
+  res.json({ success: true, data: r.rows.map(maskingRuleOut) });
+};
+
+exports.createMaskingRule = async (req, res) => {
+  const ruleId = crypto.randomUUID().replace(/-/g, '');
+  try {
+    await db.execute(
+      `INSERT INTO MASKING_RULES (RULE_ID, COLUMN_NAME, MASK_TYPE, SHOW_FIRST, SHOW_LAST, MASK_CHAR, IS_ACTIVE)
+       VALUES (:ruleId, :columnName, :maskType, :showFirst, :showLast, :maskChar, :isActive)`,
+      { ruleId, ...maskingRuleBinds(req.body) }
+    );
+  } catch (err) {
+    if (/ORA-00001/.test(err.message)) return duplicateColumn(res, req.body.columnName);
+    throw err;
+  }
+  res.status(201).json({ success: true, message: 'Masking rule added', data: { ruleId } });
+};
+
+exports.updateMaskingRule = async (req, res) => {
+  let r;
+  try {
+    r = await db.execute(
+      `UPDATE MASKING_RULES
+       SET COLUMN_NAME=:columnName, MASK_TYPE=:maskType, SHOW_FIRST=:showFirst, SHOW_LAST=:showLast,
+           MASK_CHAR=:maskChar, IS_ACTIVE=:isActive, UPDATED_AT=SYSTIMESTAMP
+       WHERE RULE_ID=:ruleId`,
+      { ruleId: req.params.id, ...maskingRuleBinds(req.body) }
+    );
+  } catch (err) {
+    if (/ORA-00001/.test(err.message)) return duplicateColumn(res, req.body.columnName);
+    throw err;
+  }
+  if (!r.rowsAffected) return res.status(404).json({ success: false, message: 'Masking rule not found' });
+  res.json({ success: true, message: 'Masking rule updated' });
+};
+
+exports.deleteMaskingRule = async (req, res) => {
+  const r = await db.execute(`DELETE FROM MASKING_RULES WHERE RULE_ID=:ruleId`, { ruleId: req.params.id });
+  if (!r.rowsAffected) return res.status(404).json({ success: false, message: 'Masking rule not found' });
+  res.json({ success: true, message: 'Masking rule deleted' });
+};
+
+// GET /admin/masking-rules/columns?q= — column names in this schema's tables and views
+// (its own, and those behind its synonyms) containing q, with how many tables have each:
+// the Masking page's column picker. A read-only dictionary query of ~1-2s on a FLEXCUBE
+// schema, so answers are kept for a while.
+const COLUMN_SEARCH_TTL_MS = 10 * 60 * 1000;
+const columnSearchCache = new Map(); // q -> { at, data }
+const likeEscape = (s) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+exports.getMaskingColumns = async (req, res) => {
+  const q = req.query.q || '';
+  if (q.length < 3) return res.json({ success: true, data: [] });
+  const hit = columnSearchCache.get(q);
+  if (hit && Date.now() - hit.at < COLUMN_SEARCH_TTL_MS) return res.json({ success: true, data: hit.data });
+  const r = await db.execute(
+    `SELECT COLUMN_NAME, COUNT(*) AS TABLE_COUNT FROM (
+       SELECT COLUMN_NAME, TABLE_NAME FROM USER_TAB_COLUMNS WHERE COLUMN_NAME LIKE :pattern ESCAPE '\\'
+       UNION
+       SELECT c.COLUMN_NAME, c.TABLE_NAME
+       FROM USER_SYNONYMS s JOIN ALL_TAB_COLUMNS c ON c.OWNER = s.TABLE_OWNER AND c.TABLE_NAME = s.TABLE_NAME
+       WHERE s.DB_LINK IS NULL AND c.COLUMN_NAME LIKE :pattern ESCAPE '\\'
+     )
+     GROUP BY COLUMN_NAME
+     ORDER BY CASE WHEN COLUMN_NAME = :exact THEN 0 WHEN COLUMN_NAME LIKE :prefix ESCAPE '\\' THEN 1 ELSE 2 END,
+              TABLE_COUNT DESC, COLUMN_NAME
+     FETCH FIRST 25 ROWS ONLY`,
+    { pattern: `%${likeEscape(q)}%`, prefix: `${likeEscape(q)}%`, exact: q }
+  );
+  const data = r.rows.map((x) => ({ columnName: x.COLUMN_NAME, tableCount: x.TABLE_COUNT }));
+  if (columnSearchCache.size > 300) columnSearchCache.clear();
+  columnSearchCache.set(q, { at: Date.now(), data });
+  res.json({ success: true, data });
 };
 
 // ── Branch Access ─────────────────────────────────────────────────────────────

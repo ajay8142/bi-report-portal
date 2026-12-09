@@ -9,6 +9,7 @@ const navItems = [
   { to: '/admin/view-reports', icon: 'folder',    key: 'nav_view_reports'   },
   { to: '/admin/clients',      icon: 'users',     key: 'nav_users'          },
   { to: '/admin/assign',       icon: 'assign',    key: 'nav_assign_reports' },
+  { to: '/admin/masking',      icon: 'shield',    key: 'nav_masking'        },
   { to: '/admin/logs',         icon: 'history',   key: 'nav_report_logs'    },
 ];
 

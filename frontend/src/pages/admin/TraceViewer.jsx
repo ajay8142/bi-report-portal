@@ -19,6 +19,7 @@ const CATEGORIES = [
   { key: 'api',         label: 'API',         color: '#1565c0' },
   { key: 'db',          label: 'Database',    color: '#d9680a' },
   { key: 'restriction', label: 'Restriction', color: '#2e7d32' },
+  { key: 'masking',     label: 'Masking',     color: '#ad1457' },
   { key: 'result',      label: 'Result',      color: '#6d4c41' },
   { key: 'error',       label: 'Error',       color: '#c62828' },
 ];

@@ -27,6 +27,13 @@ router.post('/assignments',                      validate(schemas.toggleAssignme
 router.put('/assignments/flag',                  validate(schemas.setAssignmentFlag),    ctrl.setAssignmentFlag);
 router.put('/assignments/:clientId/disable-all', validate(schemas.clientIdParams),       ctrl.disableAllAssignments);
 
+// Data masking rules (admin Masking page)
+router.get('/masking-rules',                       ctrl.getMaskingRules);
+router.get('/masking-rules/columns',               validate(schemas.maskingColumns),      ctrl.getMaskingColumns);
+router.post('/masking-rules',                      validate(schemas.createMaskingRule),   ctrl.createMaskingRule);
+router.put('/masking-rules/:id',                   validate(schemas.updateMaskingRule),   ctrl.updateMaskingRule);
+router.delete('/masking-rules/:id',                validate(schemas.maskingRuleIdParams), ctrl.deleteMaskingRule);
+
 // Branch access
 router.get('/access/branches',                     ctrl.getBranches);
 router.post('/access/branches',                    validate(schemas.accessMutation),      ctrl.addBranch);

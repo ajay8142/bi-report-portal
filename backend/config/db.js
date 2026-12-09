@@ -38,9 +38,32 @@ async function initialize() {
 // each column is only added when it is missing.
 //   USERS.DEBUG_ENABLED       1 = every report this user runs is traced (set by an admin)
 //   AUDIT_LOGS.TRACE_REPORT   the finished trace (UTF-8 JSON) of that run
+//   REPORT_ASSIGNMENTS.MASKING_FLAG  'Y' = sensitive columns are masked in this
+//                                    user's runs of this report (see maskingEngine)
 const REQUIRED_COLUMNS = [
   { table: 'USERS',      column: 'DEBUG_ENABLED', ddl: 'ALTER TABLE USERS ADD (DEBUG_ENABLED NUMBER(1) DEFAULT 0 NOT NULL)' },
   { table: 'AUDIT_LOGS', column: 'TRACE_REPORT',  ddl: 'ALTER TABLE AUDIT_LOGS ADD (TRACE_REPORT BLOB)' },
+  { table: 'REPORT_ASSIGNMENTS', column: 'MASKING_FLAG', ddl: "ALTER TABLE REPORT_ASSIGNMENTS ADD (MASKING_FLAG CHAR(1) DEFAULT 'N' NOT NULL)" },
+];
+
+// Tables created on startup when missing (same idea as REQUIRED_COLUMNS).
+//   MASKING_RULES  the shared list of masked columns, one row per column name,
+//                  each with its own mask type (maintained on the admin Masking page)
+const REQUIRED_TABLES = [
+  {
+    table: 'MASKING_RULES',
+    ddl: `CREATE TABLE MASKING_RULES (
+  RULE_ID     VARCHAR2(32)  PRIMARY KEY,
+  COLUMN_NAME VARCHAR2(128) NOT NULL UNIQUE,
+  MASK_TYPE   VARCHAR2(20)  NOT NULL,
+  SHOW_FIRST  NUMBER(3)     DEFAULT 0 NOT NULL,
+  SHOW_LAST   NUMBER(3)     DEFAULT 0 NOT NULL,
+  MASK_CHAR   VARCHAR2(1)   DEFAULT 'X' NOT NULL,
+  IS_ACTIVE   NUMBER(1)     DEFAULT 1 NOT NULL,
+  CREATED_AT  TIMESTAMP     DEFAULT SYSTIMESTAMP,
+  UPDATED_AT  TIMESTAMP     DEFAULT SYSTIMESTAMP
+)`,
+  },
 ];
 
 async function ensureSchema() {
@@ -55,6 +78,16 @@ async function ensureSchema() {
       console.log(`🛠  Added ${table}.${column}`);
     } catch (err) {
       throw new Error(`${table}.${column} is missing and could not be added automatically (${err.message}). Run once as the schema owner: ${ddl}`);
+    }
+  }
+  for (const { table, ddl } of REQUIRED_TABLES) {
+    const found = await execute(`SELECT COUNT(*) AS N FROM USER_TABLES WHERE TABLE_NAME = :tableName`, { tableName: table });
+    if (found.rows[0].N > 0) continue;
+    try {
+      await execute(ddl);
+      console.log(`🛠  Created table ${table}`);
+    } catch (err) {
+      throw new Error(`Table ${table} is missing and could not be created automatically (${err.message}). Run once as the schema owner: ${ddl}`);
     }
   }
 }
@@ -91,4 +124,24 @@ async function execute(sql, binds = [], opts = {}) {
   }
 }
 
-module.exports = { initialize, close, execute };
+// The output columns a query WOULD return — exact names (the row keys
+// execute() gives back), order and types — without running it: Oracle only
+// parses the statement (node-oracledb getStatementInfo, Thin mode included).
+// Bind placeholders need no values. Used by maskingEngine.
+async function describe(sql) {
+  const traced = trace.begin('db', `Describe (parse only): ${sqlLabel(sql)}`, () => ({ sql }));
+  const connection = await pool.getConnection();
+  try {
+    const info = await connection.getStatementInfo(sql);
+    const columns = (info.metaData || []).map((c) => ({ name: c.name, dbTypeName: c.dbTypeName }));
+    traced.end(() => ({ columns: columns.map((c) => `${c.name} ${c.dbTypeName || ''}`.trim()) }));
+    return columns;
+  } catch (err) {
+    traced.fail(err);
+    throw err;
+  } finally {
+    await connection.close();
+  }
+}
+
+module.exports = { initialize, close, execute, describe };

@@ -681,9 +681,14 @@ function parameterBindsOf(originalSql, params) {
 
 // ---------- 6. entry point ----------
 // Same call shape as reportingToolService.getRestrictedDatasets(datasets, params, flexcubeUserId).
-async function getRestrictedDatasets(datasets, params, flexcubeUserId) {
+// `masking` ({ rules } from maskingEngine.loadActiveRules) is given when the
+// user's assignment has Masking ON: each restricted query is then wrapped so
+// its sensitive columns come back masked, and the rows get a final masking
+// pass (see maskingEngine.js). Without it the path is exactly the unmasked one.
+async function getRestrictedDatasets(datasets, params, flexcubeUserId, { masking = null } = {}) {
   const reportingToolService = require('./reportingToolService');
   const restrictionValues = require('./restrictionValues');
+  const maskingEngine = masking ? require('./maskingEngine') : null;
 
   const dimensionConfigs = await reportingToolService.getRestrictionConfig();
   trace.step('restriction', 'Loaded restriction dimension configuration', () => ({
@@ -705,6 +710,11 @@ async function getRestrictedDatasets(datasets, params, flexcubeUserId) {
   }
   const restrictions = await restrictionValues.resolveRestrictions(flexcubeUserId);
   const configuredDims = dimensionConfigs.filter((d) => (d.column_names || []).length);
+  if (masking) {
+    trace.step('masking', `Masking is ON for this run — ${masking.rules.length} active rule(s)`, () => ({
+      rules: masking.rules.map((r) => ({ column: r.column, how: maskingEngine.describeRule(r) })),
+    }));
+  }
 
   const result = {};
   for (const ds of datasets) {
@@ -717,6 +727,7 @@ async function getRestrictedDatasets(datasets, params, flexcubeUserId) {
     let detail;
     let restrictMs = null;
     let executeMs = null;
+    let maskDetail = null; // only when masking is on
     const record = (extra) => trace.evidence('dataset', () => ({
       name: ds.name,
       at: new Date(startedMs).toISOString(),
@@ -726,14 +737,35 @@ async function getRestrictedDatasets(datasets, params, flexcubeUserId) {
       parameterBinds: parameterBindsOf(ds.sql, params),
       originalSql: detail?.originalSql ?? trace.formatSql(cleanSql(ds.sql)), // the failure case may not have `detail`
       ...detail,
+      ...(maskDetail ? { masking: maskDetail } : {}),
       ...extra,
     }));
     try {
       const injected = await injectRestrictions(ds.sql, configuredDims, restrictions, ds.name);
       detail = injected.detail;
       restrictMs = Date.now() - startedMs;
-      const executed = await executeRestricted(injected.sql, { ...params, ...injected.params }, ds.name);
+      let runSql = injected.sql;
+      let masked = null;
+      if (masking) {
+        const maskStartedMs = Date.now();
+        masked = await maskingEngine.maskSelectList(injected.sql, masking.rules, ds.name);
+        runSql = masked.sql;
+        maskDetail = {
+          outcome: masked.outcome,
+          reason: masked.reason || null,
+          columns: masked.columns,
+          maskedSql: masked.outerSql || null, // the outer SELECT only; the restricted query is printed separately
+          maskMs: Date.now() - maskStartedMs,
+        };
+      }
+      const executed = await executeRestricted(runSql, { ...params, ...injected.params }, ds.name);
       executeMs = executed.executeMs;
+      if (masking) {
+        // Last line of defence: every column a rule names (or the SQL step
+        // traced back to one) is masked in the rows too. Idempotent, so the
+        // values the SQL already masked come out unchanged.
+        maskDetail.rowPassColumns = maskingEngine.maskRows(executed.rows, masking.rules, masked.rowPass);
+      }
       result[ds.name] = executed.rows;
       handle.end({ rowCount: executed.rows.length });
       record({ rowCount: executed.rows.length });
@@ -746,4 +778,10 @@ async function getRestrictedDatasets(datasets, params, flexcubeUserId) {
   return result;
 }
 
-module.exports = { getRestrictedDatasets, injectRestrictions, explodeAndBind, bindNamesOf, analyzeSql, maskSql, cleanSql };
+// The SQL-reading helpers, shared with maskingEngine.js (read-only use).
+const sqlText = {
+  maskSql, depthMap, matchingParen, matchesAtDepth, firstAtDepth,
+  NB, IDENT, NOT_AN_ALIAS, RE_CLAUSE_END, RE_JOIN, RE_ON_USING,
+};
+
+module.exports = { getRestrictedDatasets, injectRestrictions, explodeAndBind, bindNamesOf, analyzeSql, maskSql, cleanSql, sqlText };

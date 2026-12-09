@@ -9,6 +9,23 @@ const ENGINE_NAMES = ['bip', 'reportingtool'];
 const REPORT_LANGUAGES = ['EN', 'FR', 'AR', 'RU', 'VI', 'AM'];
 const reportLanguage = Joi.string().trim().uppercase().valid(...REPORT_LANGUAGES);
 
+// Data masking (maskingEngine.js / admin Masking page). Must match
+// maskingEngine.MASK_TYPES and the MASKING_RULES table (config/db.js).
+const MASK_TYPES = ['SHOW_LAST', 'SHOW_FIRST', 'SHOW_FIRST_LAST', 'MASK_ALL'];
+const visibleChars = Joi.number().integer().min(1).max(50);
+const maskingRuleBody = Joi.object({
+  columnName: Joi.string().trim().uppercase().max(128).pattern(/^[A-Z][A-Z0-9_$#]*$/).required()
+    .messages({ 'string.pattern.base': 'Column name: a plain column name (letters, digits, _ $ #), e.g. CUST_NO' }),
+  maskType: Joi.string().trim().uppercase().valid(...MASK_TYPES).required(),
+  showFirst: Joi.when('maskType', { is: Joi.valid('SHOW_FIRST', 'SHOW_FIRST_LAST'), then: visibleChars.required(), otherwise: Joi.any().strip() }),
+  showLast: Joi.when('maskType', { is: Joi.valid('SHOW_LAST', 'SHOW_FIRST_LAST'), then: visibleChars.required(), otherwise: Joi.any().strip() }),
+  // one printable ASCII character that is not a quote (fits MASK_CHAR VARCHAR2(1) in any character set)
+  maskChar: Joi.string().pattern(/^[!#-&(-~]$/).default('X')
+    .messages({ 'string.pattern.base': 'Mask character: one character such as X, * or #' }),
+  isActive: Joi.boolean().default(true),
+});
+const maskingRuleId = Joi.string().pattern(/^[0-9a-fA-F]{32}$/).required();
+
 const assignmentFields = {
   clientId: Joi.number().integer().positive().required(),
   // Empty strings are the normal case here (see toggleAssignment/setAssignmentFlag
@@ -86,8 +103,28 @@ module.exports = {
   setAssignmentFlag: {
     body: Joi.object({
       ...assignmentFields,
-      flag: Joi.string().valid('PRINT', 'GENERATE').required(),
+      flag: Joi.string().valid('PRINT', 'GENERATE', 'MASKING').required(),
       value: Joi.boolean().required(),
+    }),
+  },
+
+  createMaskingRule: {
+    body: maskingRuleBody,
+  },
+
+  updateMaskingRule: {
+    params: Joi.object({ id: maskingRuleId }),
+    body: maskingRuleBody,
+  },
+
+  maskingRuleIdParams: {
+    params: Joi.object({ id: maskingRuleId }),
+  },
+
+  // ?q= -- part of a column name, for the Masking page's column picker.
+  maskingColumns: {
+    query: Joi.object({
+      q: Joi.string().trim().uppercase().max(60).pattern(/^[A-Z0-9_$#]*$/).allow('').default(''),
     }),
   },
 

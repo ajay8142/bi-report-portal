@@ -425,6 +425,29 @@ function renderTracePdf(trace) {
               8, { color: C.muted, size: 7.6 });
           }
         }
+
+        // data masking (only when the user's assignment has Masking ON)
+        if (ds.masking) {
+          const mk = ds.masking;
+          const how = {
+            wrapped: 'masked in the SQL — the restricted query runs unchanged inside an outer SELECT that masks these columns',
+            'row-pass': 'masked in the rows after the query ran',
+            unchanged: 'nothing to mask — no column of this query carries a masked column',
+          }[mk.outcome] || mk.outcome;
+          label(`Masking: ${how}`, 0);
+          if (mk.reason && mk.outcome !== 'wrapped') para(mk.reason, 8, { color: C.muted });
+          (mk.columns || []).forEach((c) => {
+            const item = (c.items || [])[0];
+            para(`${c.name}: ${c.how} — matched by ${c.matchedBy}${item ? ` (select item: ${clip(item, 140)})` : ''}`, 8, { bullet: true });
+          });
+          if ((mk.rowPassColumns || []).length) {
+            para(`Final pass over the rows also applied to: ${mk.rowPassColumns.join(', ')}`, 8, { color: C.muted, size: 7.6 });
+          }
+          if (mk.maskedSql) {
+            label('Masked query as run', 0);
+            codeBlock(mk.maskedSql, 8);
+          }
+        }
         y += 6;
       });
     }

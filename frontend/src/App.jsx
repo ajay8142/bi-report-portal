@@ -9,6 +9,7 @@ import Dashboard from './pages/admin/Dashboard';
 import ViewReports from './pages/admin/ViewReports';
 import Clients from './pages/admin/Clients';
 import AssignReports from './pages/admin/AssignReports';
+import MaskingRules from './pages/admin/MaskingRules';
 import ReportLogs from './pages/admin/ReportLogs';
 import Profile from './pages/shared/Profile';
 import GenerateReport from './pages/client/GenerateReport';
@@ -51,6 +52,7 @@ export default function App() {
                 <Route path="view-reports" element={<ViewReports />} />
                 <Route path="clients"      element={<Clients />} />
                 <Route path="assign"       element={<AssignReports />} />
+                <Route path="masking"      element={<MaskingRules />} />
                 <Route path="logs"         element={<ReportLogs />} />
                 <Route path="trace/:logId" element={<TraceViewer />} />
                 <Route path="profile"      element={<Profile />} />
