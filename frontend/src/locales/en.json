@@ -247,5 +247,16 @@
   "toast_masking_disabled": "Masking off",
   "validation_masking_column": "A plain column name, e.g. CUST_NO",
   "validation_masking_count": "A number from 1 to 50",
-  "validation_masking_char": "One character such as X, * or #"
+  "validation_masking_char": "One character such as X, * or #",
+  "restrictions_title": "Restrictions",
+  "restrictions_unrestricted": "Unrestricted",
+  "restrictions_none_allowed": "No values allowed",
+  "restrictions_allowed_count": "{{count}} allowed",
+  "restrictions_search": "Search {{name}}",
+  "restrictions_no_match": "No match",
+  "restrictions_matches": "{{shown}} of {{count}} shown",
+  "restrictions_load_failed": "Could not load this user's restrictions",
+  "profile_section_title": "Profile",
+  "restrictions_all_values": "All values are allowed.",
+  "restrictions_nothing_visible": "This user sees no rows filtered by this restriction."
 }

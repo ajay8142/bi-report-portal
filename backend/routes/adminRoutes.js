@@ -18,6 +18,7 @@ router.get('/clients',                           ctrl.getClients);
 router.post('/clients',                          validate(schemas.createClient),         ctrl.createClient);
 router.put('/clients/:id',                       validate(schemas.updateClient),         ctrl.updateClient);
 router.delete('/clients/:id',                    validate(schemas.idParams),             ctrl.deleteClient);
+router.get('/clients/:id/restrictions',          validate(schemas.idParams),             ctrl.getClientRestrictions);
 router.get('/assignments/:clientId',             validate(schemas.clientIdParams),       ctrl.getAssignments);
 router.get('/history/:clientId',                 validate(schemas.clientIdParams),       ctrl.getClientHistory);
 // Debug traces stored with audit-log entries (see clientController.runReport).

@@ -190,6 +190,36 @@ exports.deleteClient = async (req, res) => {
   res.json({ success: true, message: 'Client deleted' });
 };
 
+// GET /admin/clients/:id/restrictions — what the row restriction lets this user see:
+// every restriction dimension with the user's allowed values, resolved exactly as a
+// report run does (restrictionValues, from the user's FLEXCUBE login = USER_NAME).
+// A dimension not in the result is unrestricted (no value source, or the user is
+// not configured for it).
+exports.getClientRestrictions = async (req, res) => {
+  const reportingToolService = require('../services/reportingToolService');
+  const restrictionValues = require('../services/restrictionValues');
+  const u = await db.execute(`SELECT USER_NAME FROM USERS WHERE USER_ID=:id`, { id: Number(req.params.id) });
+  if (!u.rows.length) return res.status(404).json({ success: false, message: 'User not found' });
+  const userName = u.rows[0].USER_NAME;
+  const dims = await reportingToolService.getRestrictionConfig();
+  let resolved;
+  try {
+    resolved = await restrictionValues.resolveRestrictions(userName);
+  } catch (err) {
+    return res.status(502).json({ success: false, message: `Could not look up this user's restrictions: ${err.message}` });
+  }
+  // Shown, in this order and under these names: Branch Code, Account Class,
+  // Product Code. Currency and GL Code are left out (neither has a value source).
+  const SHOWN = [['BRANCH', 'Branch Code'], ['ACCOUNT CLASS', 'Account Class'], ['PRODUCT CODE', 'Product Code']];
+  const dimensions = SHOWN.map(([key, label]) => {
+    const d = (dims || []).find((x) => (x.name || '').trim().toUpperCase() === key);
+    if (!d) return null;
+    const r = resolved[d.dimension_id];
+    return { id: d.dimension_id, name: label, restricted: !!r, values: r ? [...r.values].sort() : [] };
+  }).filter(Boolean);
+  res.json({ success: true, data: { flexcubeUser: userName, dimensions } });
+};
+
 exports.getAssignments = async (req, res) => {
   const result = await db.execute(
     `SELECT ASSIGNMENT_ID, MODULE_NAME, MODULE_PATH, REPORT_NAME, REPORT_PATH, IS_ENABLED, PRINT_FLAG, GENERATE_FLAG, MASKING_FLAG

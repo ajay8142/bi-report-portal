@@ -9,6 +9,7 @@ import Icon from '../../components/ui/Icon';
 import EmptyState from '../../components/ui/EmptyState';
 import StatusChip from '../../components/ui/StatusChip';
 import { TableSkeleton } from '../../components/ui/Skeleton';
+import UserRestrictions, { DetailSection } from './UserRestrictions';
 
 // USERS.REPORT_SERVER holds the backend's own tag for each engine (see
 // ENGINE_TO_SERVER in backend/config/reportEngine.js). Display it under the same
@@ -259,6 +260,7 @@ export default function Clients() {
                     <tr style={background}>
                       <td colSpan={2} style={s.detailsCell}>
                         <div id={`user-details-${c.USER_ID}`} className="reveal" style={s.details}>
+                          <DetailSection title={t('profile_section_title')} defaultOpen>
                           <div style={s.facts}>
                             <Fact label={t('col_username')} value={c.USER_NAME} />
                             <Fact label={t('col_email')} value={c.EMAIL} />
@@ -293,6 +295,8 @@ export default function Clients() {
                               <Icon name="bug" /> {debugOn ? t('action_debug_disable') : t('action_debug_enable')}
                             </button>
                           </div>
+                          </DetailSection>
+                          <UserRestrictions userId={c.USER_ID} />
                         </div>
                       </td>
                     </tr>
