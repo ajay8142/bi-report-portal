@@ -191,7 +191,7 @@ exports.deleteClient = async (req, res) => {
 
 exports.getAssignments = async (req, res) => {
   const result = await db.execute(
-    `SELECT ASSIGNMENT_ID, MODULE_NAME, MODULE_PATH, REPORT_NAME, REPORT_PATH, IS_ENABLED, USER_ROLE, PRINT_FLAG, GENERATE_FLAG
+    `SELECT ASSIGNMENT_ID, MODULE_NAME, MODULE_PATH, REPORT_NAME, REPORT_PATH, IS_ENABLED, PRINT_FLAG, GENERATE_FLAG
      FROM REPORT_ASSIGNMENTS WHERE USER_ID=:clientId ORDER BY MODULE_NAME, REPORT_NAME`,
     { clientId: Number(req.params.clientId) }
   );
@@ -250,27 +250,10 @@ exports.downloadTracePdf = async (req, res) => {
   res.send(pdf);
 };
 
-// GET /admin/roles/:clientId — roles the client's core-banking user is authorized for,
-// sourced from SMTB_USER_ROLE, for the admin to pick from when assigning a report.
-exports.getUserRoles = async (req, res) => {
-  const clientId = Number(req.params.clientId);
-  const userResult = await db.execute(`SELECT USER_NAME FROM USERS WHERE USER_ID = :clientId`, { clientId });
-  const userName = userResult.rows[0]?.USER_NAME;
-  if (!userName) return res.status(404).json({ success: false, message: 'Client not found' });
-
-  const result = await db.execute(
-    `SELECT DISTINCT ROLE_ID FROM SMTB_USER_ROLE WHERE USER_ID = :userName ORDER BY ROLE_ID`,
-    { userName }
-  );
-  res.json({ success: true, data: result.rows.map(r => r.ROLE_ID) });
-};
-
 exports.toggleAssignment = async (req, res) => {
-  const { clientId, moduleName, modulePath, reportName, reportPath, isEnabled, userRole } = req.body;
+  const { clientId, moduleName, modulePath, reportName, reportPath, isEnabled } = req.body;
   if (!clientId || !reportPath)
     return res.status(400).json({ success: false, message: 'clientId and reportPath required' });
-  if (isEnabled && !userRole)
-    return res.status(400).json({ success: false, message: 'userRole is required to enable a report' });
 
   const existing = await db.execute(
     `SELECT ASSIGNMENT_ID FROM REPORT_ASSIGNMENTS WHERE USER_ID=:clientId AND REPORT_PATH=:reportPath`,
@@ -279,17 +262,17 @@ exports.toggleAssignment = async (req, res) => {
   if (existing.rows.length) {
     await db.execute(
       `UPDATE REPORT_ASSIGNMENTS
-       SET IS_ENABLED=:isEnabled, USER_ROLE=NVL(:userRole, USER_ROLE), ASSIGNED_AT=SYSTIMESTAMP
+       SET IS_ENABLED=:isEnabled, ASSIGNED_AT=SYSTIMESTAMP
            ${isEnabled ? '' : ", PRINT_FLAG='N', GENERATE_FLAG='N'"}
        WHERE USER_ID=:clientId AND REPORT_PATH=:reportPath`,
-      { isEnabled: isEnabled ? 1 : 0, userRole: userRole || null, clientId: Number(clientId), reportPath }
+      { isEnabled: isEnabled ? 1 : 0, clientId: Number(clientId), reportPath }
     );
   } else {
     await db.execute(
-      `INSERT INTO REPORT_ASSIGNMENTS (USER_ID,MODULE_NAME,MODULE_PATH,REPORT_NAME,REPORT_PATH,IS_ENABLED,USER_ROLE)
-       VALUES(:clientId,:moduleName,:modulePath,:reportName,:reportPath,:isEnabled,:userRole)`,
+      `INSERT INTO REPORT_ASSIGNMENTS (USER_ID,MODULE_NAME,MODULE_PATH,REPORT_NAME,REPORT_PATH,IS_ENABLED)
+       VALUES(:clientId,:moduleName,:modulePath,:reportName,:reportPath,:isEnabled)`,
       { clientId: Number(clientId), moduleName: moduleName||'', modulePath: modulePath||'',
-        reportName: reportName||'', reportPath, isEnabled: isEnabled ? 1 : 0, userRole: userRole || null }
+        reportName: reportName||'', reportPath, isEnabled: isEnabled ? 1 : 0 }
     );
   }
   res.json({ success: true, message: `Report ${isEnabled ? 'enabled' : 'disabled'}` });

@@ -6,14 +6,11 @@
 //  FCUBSDB schema this project already connects to (config/db.js), instead
 //  of asking ReportingTool to do it on every report run.
 //
-//  Deliberately fixes a bug confirmed live in ReportingTool's own copy: its
-//  role lookup is `... FETCH FIRST 1 ROW ONLY` with no ORDER BY, so a user
-//  with more than one FLEXCUBE role (confirmed on VAISHALI106: ADMIN/
-//  AM-BATCH/AM-PROD-VW, each granting a DIFFERENT branch) gets whichever
-//  role Oracle happens to return first, and that one role is used for every
-//  dimension — silently zeroing data the user is actually allowed to see.
-//  Here, every dimension's FLEXCUBE function is called once per role the
-//  user holds, and the results are UNIONed.
+//  Restrictions no longer depend on a role: the FLEXCUBE functions in
+//  PKG_USER_REPORT_RESTRICTION take only the user (and, for the product
+//  dimension, the module list), so a role is neither looked up nor passed.
+//  (The old role-based version called each function once per role the user
+//  held and UNIONed the results.)
 // ============================================================
 
 const db = require('../config/db');
@@ -25,17 +22,6 @@ async function resolveRestrictions(flexcubeUserId) {
   const dimensions = await reportingToolService.getRestrictionConfig();
   const configured = dimensions.filter((d) => d.value_source_type === 'core_banking_query');
   if (!configured.length) return {};
-
-  const needsRole = configured.some((d) => d.value_source_config?.needs_role);
-  let userRoles = [];
-  if (needsRole) {
-    const roleResult = await db.execute(
-      'SELECT DISTINCT ROLE_ID FROM SMTB_USER_ROLE WHERE USER_ID = :userName',
-      { userName: flexcubeUserId }
-    );
-    userRoles = roleResult.rows.map((r) => r.ROLE_ID).filter(Boolean);
-  }
-  const rolesToTry = userRoles.length ? userRoles : [null];
 
   const notes = []; // debug trace only
   const result = {};
@@ -89,14 +75,12 @@ async function resolveRestrictions(flexcubeUserId) {
         modulesLiteral = `'${moduleCodes.join(',')}'`; // validated [A-Za-z0-9_] above — safe to inline
       }
 
-      for (const role of rolesToTry) {
-        const sql = modulesLiteral
-          ? `SELECT COLUMN_VALUE AS VAL FROM TABLE(${fn}(:userName, :userRole, ${modulesLiteral}))`
-          : `SELECT COLUMN_VALUE AS VAL FROM TABLE(${fn}(:userName, :userRole))`;
-        const r = await db.execute(sql, { userName: flexcubeUserId, userRole: role });
-        for (const row of r.rows) {
-          if (row.VAL != null) values.add(String(row.VAL).trim());
-        }
+      const sql = modulesLiteral
+        ? `SELECT COLUMN_VALUE AS VAL FROM TABLE(${fn}(:userName, ${modulesLiteral}))`
+        : `SELECT COLUMN_VALUE AS VAL FROM TABLE(${fn}(:userName))`;
+      const r = await db.execute(sql, { userName: flexcubeUserId });
+      for (const row of r.rows) {
+        if (row.VAL != null) values.add(String(row.VAL).trim());
       }
     } else if (cfg.mode === 'table') {
       const { table, column, where } = cfg;
@@ -119,7 +103,7 @@ async function resolveRestrictions(flexcubeUserId) {
       durationMs: Date.now() - dimStartedMs,
       outcome: 'Resolved — the report may only show rows whose value is in this list',
       source: cfg.mode === 'function'
-        ? `${cfg.function}(user, role) — called once per role (${rolesToTry.map((r) => r ?? 'none').join(', ')}) and the results combined`
+        ? `${cfg.function}(user${cfg.modules_from ? ', modules' : ''})`
         : `SELECT DISTINCT ${cfg.column} FROM ${cfg.table} WHERE USER_ID = user ${cfg.where || ''}`.trim(),
       allowedValueCount: values.size,
       allowedValues: [...values].sort(),
@@ -127,14 +111,12 @@ async function resolveRestrictions(flexcubeUserId) {
   }
   trace.step('restriction', 'Resolved the user\'s allowed values for each restriction dimension', () => ({
     flexcubeUser: flexcubeUserId,
-    rolesFound: userRoles,
     dimensions: notes,
   }));
   trace.evidence('restrictedValues', () => ({
     at: new Date(startedMs).toISOString(),
     durationMs: Date.now() - startedMs,
     flexcubeUser: flexcubeUserId,
-    roles: userRoles,
     dimensions: notes,
   }));
   return result;

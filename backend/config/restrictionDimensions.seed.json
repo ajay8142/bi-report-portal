@@ -528,7 +528,6 @@
     "value_source_config": {
       "mode": "function",
       "function": "PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_BRANCHES",
-      "needs_role": true,
       "single_column_per_table": true,
       "column_priority": [
         "BRANCH_CODE",
@@ -629,8 +628,7 @@
     "value_source_type": "core_banking_query",
     "value_source_config": {
       "mode": "function",
-      "function": "PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES",
-      "needs_role": true
+      "function": "PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES"
     }
   },
   {
@@ -714,17 +712,8 @@
       "STTMS_CUST_ACCOUNT": "",
       "ACVW_ALL_AC_ENTRIES": ""
     },
-    "value_source_type": "core_banking_query",
-    "value_source_config": {
-      "mode": "function",
-      "function": "PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_GLS",
-      "needs_role": true,
-      "requires_presence_in": {
-        "table": "SMTB_USER_LM_TILLS",
-        "column": "USER_ID"
-      },
-      "null_passes": true
-    }
+    "value_source_type": null,
+    "value_source_config": {}
   },
   {
     "dimension_id": "c612e7ace2c3",
@@ -957,7 +946,6 @@
     "value_source_config": {
       "mode": "function",
       "function": "PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_PRODUCT_CODE",
-      "needs_role": true,
       "modules_from": {
         "table": "ALLOWED_USER_PRODUCT",
         "column": "MODULE_CODE"

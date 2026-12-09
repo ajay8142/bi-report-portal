@@ -66,7 +66,7 @@ module.exports = {
     params: Joi.object({ id: idParam }),
   },
 
-  // :clientId — used by getAssignments/getClientHistory/getUserRoles/disableAllAssignments.
+  // :clientId — used by getAssignments/getClientHistory/disableAllAssignments.
   clientIdParams: {
     params: Joi.object({ clientId: idParam }),
   },
@@ -80,11 +80,6 @@ module.exports = {
     body: Joi.object({
       ...assignmentFields,
       isEnabled: Joi.boolean().default(false),
-      userRole: Joi.string().trim().allow('').when('isEnabled', {
-        is: true,
-        then: Joi.string().trim().min(1).required(),
-        otherwise: Joi.string().trim().allow('').optional(),
-      }),
     }),
   },
 

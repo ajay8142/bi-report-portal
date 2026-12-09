@@ -55,7 +55,7 @@ function flattenBipParams(paramsList) {
 // `narrowDefs` (optional) post-processes the fetched definitions before "All"
 // is expanded. The run path passes the same core-banking filter the dropdown
 // was built with, so "All" means exactly the values the user could pick —
-// and still works for a parameter (e.g. GL_CODE) whose LOV the engine returns
+// and still works for a restricted parameter whose LOV the engine returns
 // empty, where the dropdown is built from the user's allowed values instead.
 // Row-level restriction in restrictionEngine is enforced regardless.
 async function resolveAllValueParams(bip, oraclePath, finalParams, flatParams, flexcubeUserId, narrowDefs = null) {
@@ -83,7 +83,8 @@ async function resolveAllValueParams(bip, oraclePath, finalParams, flatParams, f
 }
 
 // Parameters the server always sets itself, replacing whatever the browser sent.
-const SERVER_SET_PARAMS = ['REPORT_LANGUAGE', 'PM_USER_ID', 'PM_ROLE_ID'];
+// PM_ROLE_ID is deliberately not here: no role is assigned or sent (see runReportImpl).
+const SERVER_SET_PARAMS = ['REPORT_LANGUAGE', 'PM_USER_ID'];
 
 // Flattens the run's parameters into the {name: value} binds the SQL is run
 // with, expands every "All" (resolveAllValueParams), and records the result in
@@ -166,10 +167,13 @@ const CORE_BANKING_FILTERS = [
   // Row-level class restriction is still enforced in SQL at run time by
   // restrictionEngine (ACCOUNT_CLASS dimension), independent of this filter.
   { test: label => label.includes('ACCOUNT') && label.includes('CLASS') && !label.includes('TYPE'), fn: 'PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES' },
-  { test: label => label.includes('GL') && label.includes('CODE'), fn: 'PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_GLS' },
+  // No GL entry: the GL restriction was removed (PKG_USER_REPORT_RESTRICTION has no
+  // GET_ALLOWED_GLS any more), so a GL CODE parameter is not narrowed at all.
 ];
 
-async function applyCoreBankingFilter(userId, userRole, params) {
+// The restriction functions (PKG_USER_REPORT_RESTRICTION) take the user and, for
+// products, the module — no role.
+async function applyCoreBankingFilter(userId, params) {
   try {
     const userResult = await db.execute(`SELECT USER_NAME FROM USERS WHERE USER_ID = :userId`, { userId });
     const userName = userResult.rows[0]?.USER_NAME;
@@ -188,8 +192,8 @@ async function applyCoreBankingFilter(userId, userRole, params) {
 
       const cacheKey = (matcher.fn || matcher.table) + (matcher.needsModule ? `:${moduleValue || ''}` : '');
       if (!allowedCache[cacheKey]) {
-        const bindParams = { userName, userRole: userRole || null };
-        let fnArgs = ':userName, :userRole';
+        const bindParams = { userName };
+        let fnArgs = ':userName';
         if (matcher.needsModule) {
           bindParams.pmModule = moduleValue;
           fnArgs += ', :pmModule';
@@ -212,7 +216,7 @@ async function applyCoreBankingFilter(userId, userRole, params) {
       const lovValues = param.values    || [];
       const lovLabels = param.lovLabels || [];
 
-      // GL_CODE (and any other restricted param) may not come from BIP as an LOV at all —
+      // A restricted param (e.g. a branch) may not come from BIP as an LOV at all —
       // in that case build the dropdown entirely from the restriction package's allowed values.
       const kept = lovValues.length
         ? lovValues
@@ -264,7 +268,7 @@ async function resolveDataModelPath(bip, oraclePath, flexcubeUserId = null) {
 // FLEXCUBE restrictions instead of the shared service account's (see
 // reportingToolService.js's authedRequest). Harmless/ignored when the
 // active engine is real BIP, which has its own separate restriction
-// mechanism baked into report parameters (PM_USER_ID/PM_ROLE_ID below).
+// mechanism baked into report parameters (PM_USER_ID below).
 async function getFlexcubeUserId(userId) {
   const result = await db.execute(`SELECT USER_NAME FROM USERS WHERE USER_ID = :userId`, { userId });
   return result.rows[0]?.USER_NAME || null;
@@ -327,7 +331,7 @@ exports.getParameters = async (req, res) => {
   if (!rawPath) return res.status(400).json({ success: false, message: 'report path is required' });
 
   const check = await db.execute(
-    `SELECT ASSIGNMENT_ID, USER_ROLE FROM REPORT_ASSIGNMENTS
+    `SELECT ASSIGNMENT_ID FROM REPORT_ASSIGNMENTS
      WHERE USER_ID = :userId AND REPORT_PATH = :reportPath AND IS_ENABLED = 1`,
     { userId, reportPath: rawPath }
   );
@@ -340,7 +344,7 @@ exports.getParameters = async (req, res) => {
     const flexcubeUserId = await getFlexcubeUserId(userId);
     const oraclePath = await resolveOraclePath(bip, rawPath, flexcubeUserId);
     const params   = await bip.getReportParameters(oraclePath, [], flexcubeUserId);
-    const filtered = await applyCoreBankingFilter(userId, check.rows[0].USER_ROLE, params);
+    const filtered = await applyCoreBankingFilter(userId, params);
     res.json({ success: true, data: filtered });
   } catch (err) {
     console.error("🚨 Parameter Fetch Error:", err.message);
@@ -357,7 +361,7 @@ exports.refreshParameters = async (req, res) => {
   if (!rawPath) return res.status(400).json({ success: false, message: 'path is required' });
 
   const check = await db.execute(
-    `SELECT ASSIGNMENT_ID, USER_ROLE FROM REPORT_ASSIGNMENTS
+    `SELECT ASSIGNMENT_ID FROM REPORT_ASSIGNMENTS
      WHERE USER_ID = :userId AND REPORT_PATH = :reportPath AND IS_ENABLED = 1`,
     { userId, reportPath: rawPath }
   );
@@ -370,7 +374,7 @@ exports.refreshParameters = async (req, res) => {
     const flexcubeUserId = await getFlexcubeUserId(userId);
     const oraclePath = await resolveOraclePath(bip, rawPath, flexcubeUserId);
     const params   = await bip.getReportParameters(oraclePath, currentParams, flexcubeUserId);
-    const filtered = await applyCoreBankingFilter(userId, check.rows[0].USER_ROLE, params);
+    const filtered = await applyCoreBankingFilter(userId, params);
     res.json({ success: true, data: filtered });
   } catch (err) {
     console.error("🚨 Parameter Refresh Error:", err.message);
@@ -410,7 +414,7 @@ async function runReportImpl(req, res) {
 
   // 1. Check DB using the exact path
   const check = await db.execute(
-    `SELECT ASSIGNMENT_ID, USER_ROLE FROM REPORT_ASSIGNMENTS
+    `SELECT ASSIGNMENT_ID FROM REPORT_ASSIGNMENTS
      WHERE USER_ID = :userId AND REPORT_PATH = :reportPath AND IS_ENABLED = 1`,
     { userId, reportPath }
   );
@@ -418,8 +422,7 @@ async function runReportImpl(req, res) {
   if (!check.rows.length)
     return res.status(403).json({ success: false, message: 'Access denied to this report' });
 
-  const userRole = check.rows[0].USER_ROLE;
-  trace.step('engine', 'Access check passed — this report is assigned and enabled for the user', { assignmentRole: userRole });
+  trace.step('engine', 'Access check passed — this report is assigned and enabled for the user');
 
   try {
     const userResult = await db.execute(`SELECT USER_NAME, REPORT_LANGUAGE FROM USERS WHERE USER_ID = :userId`, { userId });
@@ -441,10 +444,9 @@ async function runReportImpl(req, res) {
     // server-side rather than trusting anything the client sent, so a tampered request
     // can't generate a report in a language the user isn't assigned.
     const reportLanguage = (userResult.rows[0]?.REPORT_LANGUAGE || 'EN').toUpperCase();
-    trace.annotate({ flexcubeUser: userName, assignmentRole: userRole, reportLanguage });
+    trace.annotate({ flexcubeUser: userName, reportLanguage });
     trace.step('params', 'Resolved who the report runs as', {
       flexcubeUser: userName,
-      assignmentRole: userRole,
       reportLanguage,
       note: 'Taken from the database, never from the request, so they cannot be tampered with from the browser',
       requestedReportPath: reportPath,
@@ -466,19 +468,16 @@ async function runReportImpl(req, res) {
         ? finalParams.map((p, i) => i === idx ? { ...p, values: [userName] } : p)
         : [...finalParams, pmUserIdParam];
     }
-    if (userRole) {
-      const roleIdx = finalParams.findIndex(p => (p.name || '').toUpperCase() === 'PM_ROLE_ID');
-      const pmRoleIdParam = { name: 'PM_ROLE_ID', dataType: 'string', values: [userRole] };
-      finalParams = roleIdx >= 0
-        ? finalParams.map((p, i) => i === roleIdx ? { ...p, values: [userRole] } : p)
-        : [...finalParams, pmRoleIdParam];
-    }
+    // No role is assigned to a report and none is sent: PM_ROLE_ID is dropped even if
+    // the browser supplied one, so a role can never be chosen from the client side.
+    // A report whose SQL references :PM_ROLE_ID is bound to NULL (restrictionEngine.explodeAndBind).
+    finalParams = finalParams.filter(p => (p.name || '').toUpperCase() !== 'PM_ROLE_ID');
     trace.step('params', 'Final report parameters (after server-side overrides)', () => ({
-      note: 'REPORT_LANGUAGE, PM_USER_ID and PM_ROLE_ID are always set by the server, replacing anything the browser sent',
+      note: 'REPORT_LANGUAGE and PM_USER_ID are always set by the server, replacing anything the browser sent. PM_ROLE_ID is never sent: no role is assigned to a report.',
       parameters: finalParams.map((p) => ({
         name: p.name,
         values: p.values,
-        setByServer: ['REPORT_LANGUAGE', 'PM_USER_ID', 'PM_ROLE_ID'].includes((p.name || '').toUpperCase()),
+        setByServer: SERVER_SET_PARAMS.includes((p.name || '').toUpperCase()),
       })),
     }));
 
@@ -516,7 +515,7 @@ async function runReportImpl(req, res) {
     // fall-through to an unrestricted run.
     // "All" expands to the same values the user's dropdown offered (see
     // resolveAllValueParams).
-    const narrowToAllowed = (defs) => applyCoreBankingFilter(userId, userRole, defs);
+    const narrowToAllowed = (defs) => applyCoreBankingFilter(userId, defs);
 
     let result;
     if (typeof bip.downloadObject === 'function') {

@@ -23,7 +23,6 @@ router.get('/history/:clientId',                 validate(schemas.clientIdParams
 // Debug traces stored with audit-log entries (see clientController.runReport).
 router.get('/traces/:logId',                     validate(schemas.logIdParams),          ctrl.getTrace);
 router.get('/traces/:logId/pdf',                 validate(schemas.logIdParams),          ctrl.downloadTracePdf);
-router.get('/roles/:clientId',                   validate(schemas.clientIdParams),       ctrl.getUserRoles);
 router.post('/assignments',                      validate(schemas.toggleAssignment),     ctrl.toggleAssignment);
 router.put('/assignments/flag',                  validate(schemas.setAssignmentFlag),    ctrl.setAssignmentFlag);
 router.put('/assignments/:clientId/disable-all', validate(schemas.clientIdParams),       ctrl.disableAllAssignments);
