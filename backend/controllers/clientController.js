@@ -87,6 +87,29 @@ async function resolveAllValueParams(bip, oraclePath, finalParams, flatParams, f
 // PM_ROLE_ID is deliberately not here: no role is assigned or sent (see runReportImpl).
 const SERVER_SET_PARAMS = ['REPORT_LANGUAGE', 'PM_USER_ID'];
 
+// ReportingTool parameters marked "Hidden — set by Report Hub" are never shown
+// to the user, so whatever the browser sent for them is replaced here: the
+// server-set values above (REPORT_LANGUAGE, PM_USER_ID) are kept, every other
+// hidden parameter runs with the Default Value from its data model.
+// Returns the new parameter list plus what was applied, for the trace.
+function applyHiddenParams(finalParams, defs) {
+  const applied = [];
+  let out = [...(finalParams || [])];
+  for (const def of defs || []) {
+    if (!def.hidden || !def.name) continue;
+    const upper = def.name.toUpperCase();
+    if (SERVER_SET_PARAMS.includes(upper)) continue;
+    const dflt = def.defaultValue;
+    const values = dflt === undefined || dflt === null || dflt === ''
+      ? []
+      : (def.multiValuesAllowed ? String(dflt).split(',').filter(Boolean) : [dflt]);
+    out = out.filter((p) => (p.name || '').toUpperCase() !== upper);
+    out.push({ name: def.name, dataType: def.dataType || 'string', values });
+    applied.push({ name: def.name, values });
+  }
+  return { finalParams: out, applied };
+}
+
 // Flattens the run's parameters into the {name: value} binds the SQL is run
 // with, expands every "All" (resolveAllValueParams), and records the result in
 // the debug trace — both as a timeline step and as the parameter evidence the
@@ -587,6 +610,17 @@ async function runReportImpl(req, res) {
         reportObject: oraclePath,
         how: 'ReportingTool only hands over the report\'s raw (unrestricted) query text and later renders the rows this portal restricted and fetched.',
       });
+      {
+        const defs = await bip.getReportParameters(oraclePath, [], userName);
+        const hidden = applyHiddenParams(finalParams, defs);
+        finalParams = hidden.finalParams;
+        if (hidden.applied.length) {
+          trace.step('params', 'Hidden parameters set by Report Hub', {
+            note: 'Marked "Hidden — set by Report Hub" in ReportingTool: not shown to the user; any value the browser sent is replaced with the Default Value from the data model',
+            parameters: hidden.applied,
+          });
+        }
+      }
       const { flatParams, sqlBinds } = await prepareSqlBinds({
         bip, oraclePath, finalParams, submitted: params, userName, narrowDefs: narrowToAllowed, receivedAtMs,
       });

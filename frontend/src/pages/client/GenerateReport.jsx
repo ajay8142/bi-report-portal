@@ -234,7 +234,9 @@ const FORMATS = ['pdf', 'xlsx', 'html', 'csv', 'rtf', 'xml'];
 // Internal/system parameters that should never be shown as input fields —
 // they're still submitted with their default/current value when the report runs.
 const HIDDEN_PARAMS = ['PM_USER_ID', 'PM_ROLE_ID', 'PM_MODULE', 'REPORT_LANGUAGE'];
-const isVisibleParam = (p) => !HIDDEN_PARAMS.includes((p.name || '').toUpperCase());
+// `hidden` comes from ReportingTool's "Hidden — set by Report Hub" switch; the
+// server sets those values itself (clientController.applyHiddenParams).
+const isVisibleParam = (p) => !p.hidden && !HIDDEN_PARAMS.includes((p.name || '').toUpperCase());
 
 // "Has the user chosen/typed something?" — a multi-select counts only if it has an entry.
 const hasValue = (v) => (Array.isArray(v)
