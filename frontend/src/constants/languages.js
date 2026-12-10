@@ -13,4 +13,6 @@ export const LANGUAGES = [
   { code: 'ru', label: 'Russian' },
   { code: 'vi', label: 'Vietnamese' },
   { code: 'am', label: 'Amharic' },
+  { code: 'th', label: 'Thai' },
+  { code: 'km', label: 'Khmer' },
 ];

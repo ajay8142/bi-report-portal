@@ -6,7 +6,7 @@ const { idParam, email, passwordComplexity } = require('./common');
 const ENGINE_NAMES = ['bip', 'reportingtool'];
 
 // Must match the codes in frontend/src/constants/languages.js.
-const REPORT_LANGUAGES = ['EN', 'FR', 'AR', 'RU', 'VI', 'AM'];
+const REPORT_LANGUAGES = ['EN', 'FR', 'AR', 'RU', 'VI', 'AM', 'TH', 'KM'];
 const reportLanguage = Joi.string().trim().uppercase().valid(...REPORT_LANGUAGES);
 
 // Data masking (maskingEngine.js / admin Masking page). Must match
