@@ -91,12 +91,25 @@ function xmlEscValue(v) {
     .replace(/>/g, '&gt;');
 }
 
+// BI Publisher's RTF "Insert Field" always writes a field's code in
+// UPPERCASE (<?BRANCH?>, <?CUSTOMER_NO?>, ...), regardless of how the
+// dataset's SQL happened to case its own column alias or how the Data
+// Model's <output> declares the element's display name — confirmed live
+// against Dormant_Activated: its MainQuery SQL quotes aliases as
+// "Branch"/"Customer_No" (Title_Case, carried through verbatim into the
+// <output> group's element name/value attributes), while its real RTF
+// template's field codes are BRANCH/CUSTOMER_NO. RTF/XSL field binding is
+// case-sensitive, so without this the for-each loop over the group still
+// matches (group names are already uppercase, e.g. G_1) but every field
+// inside it resolves to nothing — a well-formed but entirely empty table,
+// no error. The *lookup* into row/by-element-name still uses the original
+// casing; only the emitted XML tag is uppercased to match the template.
 function fieldsXml(elementNames, row) {
-  return elementNames.map((col) => `<${col}>${xmlEscValue(row[col])}</${col}>`).join('');
+  return elementNames.map((col) => `<${col.toUpperCase()}>${xmlEscValue(row[col])}</${col.toUpperCase()}>`).join('');
 }
 
 function rowXml(rowTag, row) {
-  const fields = Object.entries(row).map(([col, val]) => `<${col}>${xmlEscValue(val)}</${col}>`).join('');
+  const fields = Object.entries(row).map(([col, val]) => `<${col.toUpperCase()}>${xmlEscValue(val)}</${col.toUpperCase()}>`).join('');
   return `<${rowTag}>${fields}</${rowTag}>`;
 }
 
