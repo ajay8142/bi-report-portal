@@ -603,22 +603,7 @@
       "ACCOUNT_CLASS",
       "AC_CLASS",
       "CUST_AC_CLASS",
-      "HYBRID_ACCOUNT_CLASS",
-      "LOAN_ACCOUNT_CLASS",
-      "OD_ACCOUNT_CLASS",
-      "OLD_AC_CLASS",
-      "V_ACCOUNT_CLASS",
-      "ACCLS",
-      "ACC_CLASS",
-      "ACC_CLS_CODE",
-      "CHILD_ACC_CLASS",
-      "COD_PROD_ACC_CLS",
-      "INTERFUND_ACC_CLASS",
-      "INVST_ACC_CLS",
-      "PARENT_ACC_CLASS",
-      "PRODUCT_OR_ACCLS",
-      "PROD_OR_ACCLS",
-      "PROD_OR_ACCT_CLASS"
+      "ACC_CLASS"
     ],
     "master_tables": {
       "STTM_ACCOUNT_CLASS": "ACCOUNT_CLASS"
