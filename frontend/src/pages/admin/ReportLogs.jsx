@@ -14,9 +14,15 @@ function formatDateTime(raw) {
   if (!raw) return '—';
   const d = new Date(raw);
   if (isNaN(d)) return raw;
+  // CREATED_AT comes from an Oracle TIMESTAMP (no time zone) holding the correct
+  // wall-clock time already. oracledb maps it to a JS Date using its literal
+  // components as UTC, so reading it back out with timeZone: 'UTC' returns those
+  // same literal numbers — anything else (e.g. the browser's local zone) would
+  // re-apply a +5:30 shift on top of an already-correct value.
   return d.toLocaleString('en-IN', {
     day: '2-digit', month: 'short', year: 'numeric',
     hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true,
+    timeZone: 'UTC',
   });
 }
 
