@@ -1,7 +1,7 @@
 {
   "app_name": "Profinch Report Hub",
 
-  "nav_dashboard": "لوحة التحكم",
+  "nav_dashboard": "الرئيسية",
   "nav_view_reports": "عرض التقارير",
   "nav_users": "المستخدمون",
   "nav_assign_reports": "إسناد التقارير",
@@ -26,6 +26,7 @@
 
   "word_print": "طباعة",
   "word_generate": "إنشاء",
+  "viewer_download_button": "تنزيل",
   "word_enabled": "مفعّل",
   "word_disabled": "معطّل",
 
@@ -40,9 +41,8 @@
   "validation_password_min6": "6 أحرف على الأقل",
   "validation_password_required": "كلمة المرور مطلوبة",
 
-  "dashboard_heading": "لوحة التحكم",
+  "dashboard_heading": "الرئيسية",
   "dashboard_hero_title": "مرحباً بك في Profinch Report Hub",
-  "dashboard_hero_subtitle": "منصة Profinch Report Hub هي منصتك المركزية لتقارير ذكاء الأعمال. أنشئ التقارير عند الطلب، وتتبّع سجل التقارير، وأدر وصول المستخدمين — كل ذلك من مكان واحد.",
   "card_total_reports": "إجمالي التقارير",
   "card_total_clients": "إجمالي المستخدمين",
   "toast_dashboard_failed": "فشل تحميل لوحة التحكم",

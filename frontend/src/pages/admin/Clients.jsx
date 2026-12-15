@@ -19,9 +19,6 @@ const SERVER_LABEL_KEYS = {
   'Profinch Report Server': 'edition_bip_free',
 };
 
-// Background + text colour of a tone (see the --tone-* tokens in theme.css).
-const tone = (name) => ({ background: `var(--tone-${name}-bg)`, color: `var(--tone-${name}-fg)` });
-
 // One label/value pair in a user's details panel.
 function Fact({ label, value, children }) {
   return (
@@ -233,7 +230,7 @@ export default function Clients() {
           action={<button className="btn btn--primary" onClick={openAddForm}><Icon name="add" /> {t('add_user')}</button>}
         />
       ) : (
-      <div style={s.tableWrap}>
+      <div className="table-scroll" style={s.tableWrap}>
         <table className="data-table" style={s.table}>
           <thead>
             <tr>
@@ -279,19 +276,19 @@ export default function Clients() {
                             <Fact label={t('col_created')} value={new Date(c.CREATED_AT).toLocaleDateString()} />
                           </div>
                           <div style={s.actions}>
-                            <button style={{ ...s.actionBtn, ...tone('success') }} onClick={() => { setEditId(c.USER_ID); reset({ name: c.NAME, user_name: c.USER_NAME, report_language: (c.REPORT_LANGUAGE || 'EN').toLowerCase() }); setShowForm(true); showFormCard('user-form'); }}>
+                            <button style={s.actionBtn} onClick={() => { setEditId(c.USER_ID); reset({ name: c.NAME, user_name: c.USER_NAME, report_language: (c.REPORT_LANGUAGE || 'EN').toLowerCase() }); setShowForm(true); showFormCard('user-form'); }}>
                               {t('action_edit')}
                             </button>
-                            <button style={{ ...s.actionBtn, ...tone('warning') }} onClick={() => handleToggleActive(c)}>
+                            <button style={s.actionBtn} onClick={() => handleToggleActive(c)}>
                               {c.IS_ACTIVE ? t('action_disable') : t('action_enable')}
                             </button>
-                            <button style={{ ...s.actionBtn, ...tone('info') }} onClick={() => { setShowPwdForm(c.USER_ID); showFormCard('user-pwd-form'); }}>
+                            <button style={s.actionBtn} onClick={() => { setShowPwdForm(c.USER_ID); showFormCard('user-pwd-form'); }}>
                               {t('action_pwd')}
                             </button>
-                            <button style={{ ...s.actionBtn, ...tone('danger') }} onClick={() => handleDelete(c.USER_ID)}>
+                            <button style={s.actionBtn} onClick={() => handleDelete(c.USER_ID)}>
                               {t('action_delete')}
                             </button>
-                            <button style={{ ...s.actionBtn, ...tone('purple') }} onClick={() => handleToggleDebug(c)}>
+                            <button style={s.actionBtn} onClick={() => handleToggleDebug(c)}>
                               <Icon name="bug" /> {debugOn ? t('action_debug_disable') : t('action_debug_enable')}
                             </button>
                           </div>
@@ -328,8 +325,13 @@ const s = {
   formActions: { marginTop:'16px', display:'flex', gap:'12px' },
   submitBtn:   { padding:'10px 24px', background:'var(--brand)', color:'var(--on-brand)', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600 },
   cancelBtn:   { padding:'10px 24px', background:'var(--surface-muted)', color:'var(--text-body)', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600 },
-  tableWrap:   { overflowX:'auto' },
-  table:       { width:'100%', borderCollapse:'collapse', background:'var(--surface)', borderRadius:'10px', overflow:'hidden', boxShadow:'0 2px 10px rgba(0,0,0,0.08)' },
+  // maxHeight + the table-scroll class (overflow-y: auto, ui.css) make the list
+  // itself scroll in its own box — with the table's own sticky header pinned
+  // at its top — instead of scrolling the whole page, so the title area above
+  // it never moves. An expanded user's details panel scrolls within this same
+  // box along with the rest of the list.
+  tableWrap:   { overflowX:'auto', maxHeight: 'calc(100vh - 280px)' },
+  table:       { width:'100%', borderCollapse:'collapse', background:'var(--surface)', borderRadius:'10px', boxShadow:'0 2px 10px rgba(0,0,0,0.08)' },
   th:          { padding:'12px 16px', background:'var(--table-head-bg)', color:'var(--table-head-text)', textAlign:'left', fontSize:'13px', fontWeight:600 },
   thNum:       { width:'70px', textAlign:'center' },
   td:          { padding:'12px 16px', fontSize:'13px', color:'var(--text-body)', textAlign:'left' },
@@ -345,5 +347,7 @@ const s = {
   actions:     { display:'flex', flexWrap:'wrap', gap:'6px 0', paddingTop:'14px', borderTop:'1px solid var(--border)' },
   rowEven:     { background:'var(--surface)' },
   rowOdd:      { background:'var(--surface-alt)' },
-  actionBtn:   { display:'inline-flex', alignItems:'center', gap:'5px', padding:'5px 10px', marginInlineEnd:'6px', border:'none', borderRadius:'6px', cursor:'pointer', fontSize:'12px', fontWeight:600 },
+  // Two colours only (white + brand blue), same look for every action — no more
+  // one colour per button (green/amber/red/purple).
+  actionBtn:   { display:'inline-flex', alignItems:'center', gap:'5px', padding:'5px 10px', marginInlineEnd:'6px', border:'1px solid var(--brand)', borderRadius:'6px', cursor:'pointer', fontSize:'12px', fontWeight:600, background:'var(--surface)', color:'var(--brand)' },
 };

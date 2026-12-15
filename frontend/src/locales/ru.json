@@ -1,7 +1,7 @@
 {
   "app_name": "Profinch Report Hub",
 
-  "nav_dashboard": "Панель управления",
+  "nav_dashboard": "Главная",
   "nav_view_reports": "Просмотр отчётов",
   "nav_users": "Пользователи",
   "nav_assign_reports": "Назначение отчётов",
@@ -26,6 +26,7 @@
 
   "word_print": "Печать",
   "word_generate": "Создать",
+  "viewer_download_button": "Скачать",
   "word_enabled": "включено",
   "word_disabled": "отключено",
 
@@ -40,9 +41,8 @@
   "validation_password_min6": "Минимум 6 символов",
   "validation_password_required": "Пароль обязателен",
 
-  "dashboard_heading": "Панель управления",
+  "dashboard_heading": "Главная",
   "dashboard_hero_title": "Добро пожаловать в Profinch Report Hub",
-  "dashboard_hero_subtitle": "Profinch Report Hub — это ваша централизованная платформа для бизнес-аналитики. Создавайте отчёты по запросу, отслеживайте историю отчётов и управляйте доступом пользователей — всё в одном месте.",
   "card_total_reports": "Всего отчётов",
   "card_total_clients": "Всего пользователей",
   "toast_dashboard_failed": "Не удалось загрузить панель управления",

@@ -74,7 +74,7 @@ export default function ReportHistory() {
           <EmptyState icon="history" title={t('msg_no_report_history')} hint={t('empty_hint_history')} />
         )
       ) : (
-        <div style={s.tableWrap}>
+        <div className="table-scroll" style={s.tableWrap}>
           <table className="data-table" style={s.table}>
             <thead>
               <tr>
@@ -108,7 +108,11 @@ const s = {
   toolbar:      { display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '16px' },
   search:       { flex: 1, maxWidth: '340px', padding: '8px 14px', border: '1px solid var(--border)', borderRadius: '8px', fontSize: '14px', outline: 'none' },
   count:        { fontSize: '13px', color: 'var(--text-muted)' },
-  tableWrap:    { background: 'var(--surface)', borderRadius: '12px', boxShadow: '0 2px 12px rgba(0,0,0,0.07)', overflow: 'hidden' },
+  // maxHeight + the table-scroll class (overflow-y: auto, ui.css) make the list
+  // itself scroll in its own box — with the table's own sticky header pinned
+  // at its top — instead of scrolling the whole page, so the title/search
+  // area above it never moves.
+  tableWrap:    { background: 'var(--surface)', borderRadius: '12px', boxShadow: '0 2px 12px rgba(0,0,0,0.07)', maxHeight: 'calc(100vh - 280px)', '--table-radius': '12px' },
   table:        { width: '100%', borderCollapse: 'collapse', fontSize: '13px' },
   th:           { padding: '12px 16px', textAlign: 'left', background: 'var(--table-head-bg)', color: 'var(--table-head-text)', fontWeight: 600, fontSize: '13px' },
   thNum:        { width: '70px', textAlign: 'center' },

@@ -92,23 +92,33 @@ export default function AssignReports() {
     } catch (err) { toast.error(err.response?.data?.message || t('toast_toggle_failed')); }
   };
 
-  const FLAG_KEYS = { PRINT: 'printFlag', GENERATE: 'generateFlag', MASKING: 'maskingFlag' };
-  const toggleFlag = async (report, flag, value) => {
-    const key = FLAG_KEYS[flag];
+  const setFlag = (report, flag, value) => api.put('/admin/assignments/flag', {
+    clientId:   selectedClient.USER_ID,
+    moduleName: activeModule.displayName,
+    modulePath: activeModule.absolutePath,
+    reportName: report.displayName,
+    reportPath: report.absolutePath,
+    flag,
+    value,
+  });
+
+  const toggleMasking = async (report, value) => {
     try {
-      await api.put('/admin/assignments/flag', {
-        clientId:   selectedClient.USER_ID,
-        moduleName: activeModule.displayName,
-        modulePath: activeModule.absolutePath,
-        reportName: report.displayName,
-        reportPath: report.absolutePath,
-        flag,
-        value,
-      });
-      setAssignments(prev => ({ ...prev, [report.absolutePath]: { ...prev[report.absolutePath], [key]: value } }));
-      if (flag === 'PRINT') toast.success(value ? t('toast_print_enabled') : t('toast_print_disabled'));
-      else if (flag === 'MASKING') toast.success(value ? t('toast_masking_enabled') : t('toast_masking_disabled'));
-      else toast.success(value ? t('toast_generate_enabled') : t('toast_generate_disabled'));
+      await setFlag(report, 'MASKING', value);
+      setAssignments(prev => ({ ...prev, [report.absolutePath]: { ...prev[report.absolutePath], maskingFlag: value } }));
+      toast.success(value ? t('toast_masking_enabled') : t('toast_masking_disabled'));
+    } catch (err) { toast.error(err.response?.data?.message || t('toast_toggle_failed')); }
+  };
+
+  // The UI only ever offers one combined "Generate" switch (Print and Generate
+  // used to be independent toggles) — it drives both underlying DB columns
+  // together so PRINT_FLAG and GENERATE_FLAG never drift apart, without
+  // touching the columns themselves or the /assignments/flag endpoint.
+  const toggleGenerate = async (report, value) => {
+    try {
+      await Promise.all([setFlag(report, 'GENERATE', value), setFlag(report, 'PRINT', value)]);
+      setAssignments(prev => ({ ...prev, [report.absolutePath]: { ...prev[report.absolutePath], generateFlag: value, printFlag: value } }));
+      toast.success(value ? t('toast_generate_enabled') : t('toast_generate_disabled'));
     } catch (err) { toast.error(err.response?.data?.message || t('toast_toggle_failed')); }
   };
 
@@ -134,7 +144,7 @@ export default function AssignReports() {
           ) : clients.length === 0 ? (
             <EmptyState icon="personOff" title={t('empty_no_users')} />
           ) : (
-          <div style={s.tableWrap}>
+          <div className="table-scroll" style={s.tableWrap}>
             <table className="data-table" style={s.table}>
               <thead>
                 <tr>
@@ -187,7 +197,7 @@ export default function AssignReports() {
           {loading && (
             <TableSkeleton
               headers={activeModule
-                ? [t('col_sno'), t('col_report_name'), t('col_print'), t('col_generate'), t('col_assigned')]
+                ? [t('col_sno'), t('col_report_name'), t('col_generate'), t('col_masking'), t('col_assigned')]
                 : [t('col_sno'), t('col_module_name')]}
             />
           )}
@@ -196,7 +206,7 @@ export default function AssignReports() {
           {!activeModule && !loading && (modules.length === 0 ? (
             <EmptyState icon="folderEmpty" title={t('empty_no_modules')} />
           ) : (
-            <div style={s.tableWrap}>
+            <div className="table-scroll" style={s.tableWrap}>
               <table className="data-table" style={s.table}>
                 <thead>
                   <tr>
@@ -226,13 +236,12 @@ export default function AssignReports() {
           {activeModule && !loading && (reports.length === 0 ? (
             <EmptyState icon="folderEmpty" title={t('empty_no_reports_in_module')} />
           ) : (
-            <div style={s.tableWrap}>
+            <div className="table-scroll" style={s.tableWrap}>
               <table className="data-table" style={s.table}>
                 <thead>
                   <tr>
                     <th style={{ ...s.th, ...s.thNum }}>{t('col_sno')}</th>
                     <th style={{ ...s.th }}>{t('col_report_name')}</th>
-                    <th style={{ ...s.th, textAlign:'center' }}>{t('col_print')}</th>
                     <th style={{ ...s.th, textAlign:'center' }}>{t('col_generate')}</th>
                     <th style={{ ...s.th, textAlign:'center' }} title={t('masking_toggle_hint')}>{t('col_masking')}</th>
                     <th style={{ ...s.th}}>{t('col_assigned')}</th>
@@ -242,8 +251,11 @@ export default function AssignReports() {
                   {reports.map((r, i) => {
                         const entry        = assignments[r.absolutePath] || {};
                         const enabled      = !!entry.isEnabled;
-                        const printFlag    = !!entry.printFlag;
-                        const generateFlag = !!entry.generateFlag;
+                        // Print used to be a second, independent toggle — it's now driven
+                        // together with Generate (toggleGenerate), so either flag reflects
+                        // the combined switch; printFlag is read only as a safety net for
+                        // rows set up before this change, where only one may be 'Y'.
+                        const generateFlag = !!(entry.generateFlag || entry.printFlag);
                         const maskingFlag  = !!entry.maskingFlag;
                         return (
                           <tr key={r.absolutePath} style={i % 2 === 0 ? s.rowEven : s.rowOdd}>
@@ -251,17 +263,8 @@ export default function AssignReports() {
                             <td style={s.td}><IconLabel icon="report">{r.displayName}</IconLabel></td>
                             <td style={{ ...s.td, textAlign:'center' }}>
                               <label style={{ ...s.toggleWrap, opacity: enabled ? 1 : 0.5, cursor: enabled ? 'pointer' : 'not-allowed' }}>
-                                <input type="checkbox" style={{ display:'none' }} checked={printFlag} disabled={!enabled}
-                                  onChange={e => toggleFlag(r, 'PRINT', e.target.checked)} />
-                                <span style={{ ...s.toggleTrack, background: printFlag ? 'var(--brand)' : 'var(--border-strong)' }}>
-                                  <span style={{ ...s.toggleThumb, left: printFlag ? '20px' : '2px' }} />
-                                </span>
-                              </label>
-                            </td>
-                            <td style={{ ...s.td, textAlign:'center' }}>
-                              <label style={{ ...s.toggleWrap, opacity: enabled ? 1 : 0.5, cursor: enabled ? 'pointer' : 'not-allowed' }}>
                                 <input type="checkbox" style={{ display:'none' }} checked={generateFlag} disabled={!enabled}
-                                  onChange={e => toggleFlag(r, 'GENERATE', e.target.checked)} />
+                                  onChange={e => toggleGenerate(r, e.target.checked)} />
                                 <span style={{ ...s.toggleTrack, background: generateFlag ? 'var(--brand)' : 'var(--border-strong)' }}>
                                   <span style={{ ...s.toggleThumb, left: generateFlag ? '20px' : '2px' }} />
                                 </span>
@@ -272,7 +275,7 @@ export default function AssignReports() {
                                 title={t('masking_toggle_hint')}>
                                 <input type="checkbox" style={{ display:'none' }} checked={maskingFlag} disabled={!enabled}
                                   aria-label={`${t('col_masking')} — ${r.displayName}`}
-                                  onChange={e => toggleFlag(r, 'MASKING', e.target.checked)} />
+                                  onChange={e => toggleMasking(r, e.target.checked)} />
                                 <span style={{ ...s.toggleTrack, background: maskingFlag ? 'var(--brand-purple)' : 'var(--border-strong)' }}>
                                   <span style={{ ...s.toggleThumb, left: maskingFlag ? '20px' : '2px' }} />
                                 </span>
@@ -312,8 +315,12 @@ const s = {
   crumbLink:    { cursor:'pointer', color:'var(--link)', fontWeight:600 },
   crumbCurrent: { color:'var(--text-body)', fontWeight:600 },
   sep:          { margin:'0 4px', color:'var(--text-sep)' },
-  tableWrap:    { overflowX:'auto' },
-  table:        { width:'100%', borderCollapse:'collapse', background:'var(--surface)', borderRadius:'10px', overflow:'hidden', boxShadow:'0 2px 10px rgba(0,0,0,0.08)' },
+  // maxHeight + the table-scroll class (overflow-y: auto, ui.css) make the list
+  // itself scroll in its own box — with the table's own sticky header pinned
+  // at its top — instead of scrolling the whole page, so the title/search
+  // area above it never moves.
+  tableWrap:    { overflowX:'auto', maxHeight: 'calc(100vh - 280px)' },
+  table:        { width:'100%', borderCollapse:'collapse', background:'var(--surface)', borderRadius:'10px', boxShadow:'0 2px 10px rgba(0,0,0,0.08)' },
   th:           { padding:'12px 16px', background:'var(--table-head-bg)', color:'var(--table-head-text)', textAlign:'left', fontSize:'13px', fontWeight:600 },
   thNum:        { width:'70px', textAlign:'center' },
   td:           { padding:'12px 16px', fontSize:'13px', color:'var(--text-body)', verticalAlign:'middle', textAlign:'left' },

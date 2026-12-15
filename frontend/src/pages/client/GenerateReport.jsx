@@ -364,10 +364,36 @@ export default function GenerateReport() {
       const url      = URL.createObjectURL(blob);
       const filename = activeReport.displayName + '.' + format;
 
-      if (action === 'preview') {
-        // #toolbar=0 hides the browser's built-in PDF viewer toolbar (print/download/etc.)
-        const viewerUrl = format === 'pdf' ? `${url}#toolbar=0` : url;
-        window.open(viewerUrl, '_blank');
+      if (action === 'preview' && format === 'pdf') {
+        // Wrap the blob in a small page of our own: a full-bleed iframe (toolbar=0
+        // hides the browser's built-in PDF toolbar) plus a Download button, since
+        // Print and Generate are now one combined action for PDF and the browser's
+        // own PDF toolbar is hidden.
+        const win = window.open('', '_blank');
+        win.document.write(`<!DOCTYPE html>
+<html>
+<head>
+<title>${filename}</title>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: none; }
+  .download-btn {
+    position: fixed; top: 14px; right: 18px; z-index: 10;
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 16px; background: #0070B8; color: #fff;
+    font: 600 13px/1 system-ui, sans-serif; text-decoration: none;
+    border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+  }
+</style>
+</head>
+<body>
+  <a class="download-btn" href="${url}" download="${filename}">${t('viewer_download_button')}</a>
+  <iframe src="${url}#toolbar=0"></iframe>
+</body>
+</html>`);
+        win.document.close();
+      } else if (action === 'preview') {
+        window.open(url, '_blank');
       } else {
         const a    = document.createElement('a');
         a.href     = url;
@@ -422,7 +448,7 @@ export default function GenerateReport() {
       {!activeModule && !loading && (modules.length === 0 ? (
         <EmptyState icon="folderEmpty" title={t('empty_no_modules_assigned')} hint={t('empty_hint_contact_admin')} />
       ) : (
-        <div style={s.tableWrap}>
+        <div className="table-scroll" style={s.tableWrap}>
           <table className="data-table" style={s.table}>
             <thead>
               <tr>
@@ -452,7 +478,7 @@ export default function GenerateReport() {
       {activeModule && !activeReport && !loading && (reports.length === 0 ? (
         <EmptyState icon="folderEmpty" title={t('empty_no_reports_assigned')} hint={t('empty_hint_contact_admin')} />
       ) : (
-        <div style={s.tableWrap}>
+        <div className="table-scroll" style={s.tableWrap}>
           <table className="data-table" style={s.table}>
             <thead>
               <tr>
@@ -522,7 +548,7 @@ export default function GenerateReport() {
                     reports always generate in that language; see clientController.runReport. */}
                 <div style={s.staticValue}>{t(`lang_name_${language}`)}</div>
               </div>
-              {(activeReport.printFlag || activeReport.generateFlag) && (
+              {format !== 'pdf' && (activeReport.printFlag || activeReport.generateFlag) && (
                 <div style={s.outputField}>
                   <label style={s.label}>{t('action_label')}</label>
                   <select
@@ -540,14 +566,16 @@ export default function GenerateReport() {
               {activeReport.printFlag || activeReport.generateFlag ? (
                 <button
                   style={{ ...s.runBtn, opacity: running ? 0.7 : 1, cursor: running ? 'not-allowed' : 'pointer' }}
-                  onClick={() => runReport(action)}
+                  onClick={() => runReport(format === 'pdf' ? 'preview' : action)}
                   disabled={running}
                 >
                   {running
                     ? t('running')
-                    : action === 'download'
-                      ? <><Icon name="print" /> {t('word_print')}</>
-                      : <><Icon name="view" /> {t('word_generate')}</>}
+                    : format === 'pdf'
+                      ? <><Icon name="view" /> {t('word_generate')}</>
+                      : action === 'download'
+                        ? <><Icon name="print" /> {t('word_print')}</>
+                        : <><Icon name="view" /> {t('word_generate')}</>}
                 </button>
               ) : (
                 <EmptyState bare icon="block" tone="neutral" title={t('msg_no_actions_available')} />
@@ -567,8 +595,12 @@ const s = {
   crumbLink:  { cursor: 'pointer', color: 'var(--link)', fontWeight: 600 },
   crumbCurrent:{ color: 'var(--text-body)', fontWeight: 600 },
   sep:        { margin: '0 4px', color: 'var(--text-sep)' },
-  tableWrap:  { overflowX: 'auto' },
-  table:      { width: '100%', borderCollapse: 'collapse', background: 'var(--surface)', borderRadius: '10px', overflow: 'hidden', boxShadow: '0 2px 10px rgba(0,0,0,0.08)' },
+  // maxHeight + the table-scroll class (overflow-y: auto, ui.css) make the list
+  // itself scroll in its own box — with the table's own sticky header pinned
+  // at its top — instead of scrolling the whole page, so the title/breadcrumb
+  // area above it never moves.
+  tableWrap:  { overflowX: 'auto', maxHeight: 'calc(100vh - 280px)' },
+  table:      { width: '100%', borderCollapse: 'collapse', background: 'var(--surface)', borderRadius: '10px', boxShadow: '0 2px 10px rgba(0,0,0,0.08)' },
   th:         { padding: '12px 16px', background: 'var(--table-head-bg)', color: 'var(--table-head-text)', textAlign: 'left', fontSize: '13px', fontWeight: 600 },
   thNum:      { width: '70px', textAlign: 'center' },
   td:         { padding: '12px 16px', fontSize: '13px', color: 'var(--text-body)', verticalAlign: 'middle' , textAlign: 'left'},

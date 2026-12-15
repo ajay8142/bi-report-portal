@@ -1,7 +1,7 @@
 {
   "app_name": "Profinch Report Hub",
 
-  "nav_dashboard": "Bảng điều khiển",
+  "nav_dashboard": "Trang chủ",
   "nav_view_reports": "Xem báo cáo",
   "nav_users": "Người dùng",
   "nav_assign_reports": "Phân quyền báo cáo",
@@ -26,6 +26,7 @@
 
   "word_print": "In",
   "word_generate": "Tạo",
+  "viewer_download_button": "Tải xuống",
   "word_enabled": "đã bật",
   "word_disabled": "đã tắt",
 
@@ -40,9 +41,8 @@
   "validation_password_min6": "Tối thiểu 6 ký tự",
   "validation_password_required": "Mật khẩu là bắt buộc",
 
-  "dashboard_heading": "Bảng điều khiển",
+  "dashboard_heading": "Trang chủ",
   "dashboard_hero_title": "Chào mừng đến với Profinch Report Hub",
-  "dashboard_hero_subtitle": "Profinch Report Hub là nền tảng báo cáo kinh doanh thông minh tập trung của bạn. Tạo báo cáo theo yêu cầu, theo dõi lịch sử báo cáo và quản lý quyền truy cập của người dùng — tất cả trong một nơi.",
   "card_total_reports": "Tổng số báo cáo",
   "card_total_clients": "Tổng số người dùng",
   "toast_dashboard_failed": "Không thể tải bảng điều khiển",

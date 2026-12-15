@@ -1,7 +1,7 @@
 {
   "app_name": "Profinch Report Hub",
 
-  "nav_dashboard": "Dashboard",
+  "nav_dashboard": "Home",
   "nav_view_reports": "View Reports",
   "nav_users": "Users",
   "nav_assign_reports": "Assign Reports",
@@ -26,6 +26,7 @@
 
   "word_print": "Print",
   "word_generate": "Generate",
+  "viewer_download_button": "Download",
   "word_enabled": "enabled",
   "word_disabled": "disabled",
 
@@ -40,9 +41,8 @@
   "validation_password_min6": "Min 6 characters",
   "validation_password_required": "Password is required",
 
-  "dashboard_heading": "Dashboard",
+  "dashboard_heading": "Home",
   "dashboard_hero_title": "Welcome to Profinch Report Hub",
-  "dashboard_hero_subtitle": "Profinch Report Hub is your centralized platform for business intelligence reporting. Generate on-demand reports, track report history, and manage user access — all from one place.",
   "card_total_reports": "Total Reports",
   "card_total_clients": "Total Users",
   "toast_dashboard_failed": "Failed to load dashboard",

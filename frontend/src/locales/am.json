@@ -1,7 +1,7 @@
 {
   "app_name": "Profinch Report Hub",
 
-  "nav_dashboard": "ዳሽቦርድ",
+  "nav_dashboard": "መነሻ",
   "nav_view_reports": "ሪፖርቶችን ይመልከቱ",
   "nav_users": "ተጠቃሚዎች",
   "nav_assign_reports": "ሪፖርቶችን መድብ",
@@ -26,6 +26,7 @@
 
   "word_print": "አትም",
   "word_generate": "ፍጠር",
+  "viewer_download_button": "አውርድ",
   "word_enabled": "ነቅቷል",
   "word_disabled": "ተሰናክሏል",
 
@@ -40,9 +41,8 @@
   "validation_password_min6": "ቢያንስ 6 ቁምፊዎች",
   "validation_password_required": "የይለፍ ቃል ያስፈልጋል",
 
-  "dashboard_heading": "ዳሽቦርድ",
+  "dashboard_heading": "መነሻ",
   "dashboard_hero_title": "ወደ Profinch Report Hub እንኳን በደህና መጡ",
-  "dashboard_hero_subtitle": "Profinch Report Hub ለንግድ ትንታኔ ሪፖርት አቀራረብ የተማከለ መድረክዎ ነው። ሪፖርቶችን በፍላጎት ይፍጠሩ፣ የሪፖርት ታሪክን ይከታተሉ፣ እና የተጠቃሚዎችን መዳረሻ ያስተዳድሩ — ሁሉም በአንድ ቦታ።",
   "card_total_reports": "ጠቅላላ ሪፖርቶች",
   "card_total_clients": "ጠቅላላ ተጠቃሚዎች",
   "toast_dashboard_failed": "ዳሽቦርድ መጫን አልተሳካም",

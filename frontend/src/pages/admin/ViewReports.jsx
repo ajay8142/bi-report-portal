@@ -85,7 +85,7 @@ export default function ViewReports() {
 
       {/* Modules list */}
       {!activeModule && !loading && modules.length > 0 && (
-        <div style={s.tableWrap}>
+        <div className="table-scroll" style={s.tableWrap}>
           <table className="data-table" style={s.table}>
             <thead>
               <tr>
@@ -115,7 +115,7 @@ export default function ViewReports() {
       {activeModule && !loading && !loadError && (reports.length === 0 ? (
         <EmptyState icon="folderEmpty" title={t('empty_no_reports_found_in_module')} />
       ) : (
-        <div style={s.tableWrap}>
+        <div className="table-scroll" style={s.tableWrap}>
           <table className="data-table" style={s.table}>
             <thead>
               <tr>
@@ -155,8 +155,12 @@ const s = {
   cardIcon:     { fontSize:'32px', marginBottom:'8px' },
   cardName:     { fontWeight:700, fontSize:'14px', color:'var(--heading)', marginBottom:'4px' },
   cardPath:     { fontSize:'11px', color:'var(--text-faint)' },
-  tableWrap:    { overflowX:'auto' },
-  table:        { width:'100%', borderCollapse:'collapse', background:'var(--surface)', borderRadius:'10px', overflow:'hidden', boxShadow:'0 2px 10px rgba(0,0,0,0.08)' },
+  // maxHeight + the table-scroll class (overflow-y: auto, ui.css) make the list
+  // itself scroll in its own box — with the table's own sticky header pinned
+  // at its top — instead of scrolling the whole page, so the title/breadcrumb
+  // area above it never moves.
+  tableWrap:    { overflowX:'auto', maxHeight: 'calc(100vh - 280px)' },
+  table:        { width:'100%', borderCollapse:'collapse', background:'var(--surface)', borderRadius:'10px', boxShadow:'0 2px 10px rgba(0,0,0,0.08)' },
   th:           { padding:'12px 16px', background:'var(--table-head-bg)', color:'var(--table-head-text)', textAlign:'left', fontSize:'13px', fontWeight:600 },
   thNum:        { width:'60px', textAlign:'center' },
   td:           { padding:'12px 16px', fontSize:'13px', color:'var(--text-body)', verticalAlign:'middle', textAlign:'left' },

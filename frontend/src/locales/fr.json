@@ -1,7 +1,7 @@
 {
   "app_name": "Profinch Report Hub",
 
-  "nav_dashboard": "Tableau de bord",
+  "nav_dashboard": "Accueil",
   "nav_view_reports": "Voir les rapports",
   "nav_users": "Utilisateurs",
   "nav_assign_reports": "Attribuer des rapports",
@@ -26,6 +26,7 @@
 
   "word_print": "Imprimer",
   "word_generate": "Générer",
+  "viewer_download_button": "Télécharger",
   "word_enabled": "activé",
   "word_disabled": "désactivé",
 
@@ -40,9 +41,8 @@
   "validation_password_min6": "Min. 6 caractères",
   "validation_password_required": "Le mot de passe est requis",
 
-  "dashboard_heading": "Tableau de bord",
+  "dashboard_heading": "Accueil",
   "dashboard_hero_title": "Bienvenue sur Profinch Report Hub",
-  "dashboard_hero_subtitle": "Profinch Report Hub est votre plateforme centralisée pour le reporting décisionnel. Générez des rapports à la demande, suivez leur historique et gérez l'accès des utilisateurs — le tout depuis un seul endroit.",
   "card_total_reports": "Rapports au total",
   "card_total_clients": "Utilisateurs au total",
   "toast_dashboard_failed": "Échec du chargement du tableau de bord",

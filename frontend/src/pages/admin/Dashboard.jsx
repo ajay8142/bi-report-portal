@@ -35,7 +35,6 @@ export default function Dashboard() {
       <div style={s.hero}>
         <div style={s.heroText}>
           <h1 style={s.heroTitle}>{t('dashboard_hero_title')}</h1>
-          <p style={s.heroSubtitle}>{t('dashboard_hero_subtitle')}</p>
         </div>
       </div>
 
@@ -59,8 +58,7 @@ const s = {
   heading:       { fontSize:'22px', fontWeight:700, marginBottom:'24px', color:'var(--heading)' },
   hero:          { background:'linear-gradient(135deg, var(--brand) 0%, var(--nav-bg) 100%)', borderRadius:'14px', padding:'32px', marginBottom:'28px', color:'#fff', boxShadow:'0 4px 18px rgba(0,112,184,0.25)', textAlign:'center' },
   heroText:      { maxWidth:'760px', margin:'0 auto' },
-  heroTitle:     { fontSize:'26px', fontWeight:800, margin:'0 0 10px', color:'#fff' },
-  heroSubtitle:  { fontSize:'15px', lineHeight:1.6, margin:0, color:'rgba(255,255,255,0.88)' },
+  heroTitle:     { fontSize:'26px', fontWeight:800, margin:0, color:'#fff' },
   grid:    { display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(200px,1fr))', gap:'20px' },
   card:    { background:'var(--surface)', borderRadius:'10px', padding:'24px', boxShadow:'0 2px 12px rgba(0,0,0,0.08)', textAlign:'center' },
   icon:    { display:'inline-grid', placeItems:'center', width:'52px', height:'52px', borderRadius:'50%', marginBottom:'6px' },
