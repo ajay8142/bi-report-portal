@@ -47,6 +47,16 @@
   "card_total_clients": "ጠቅላላ ተጠቃሚዎች",
   "toast_dashboard_failed": "ዳሽቦርድ መጫን አልተሳካም",
 
+  "heading_home": "መነሻ",
+  "home_branch_label": "ቅርንጫፍ",
+  "home_select_branch": "ቅርንጫፍ ይምረጡ",
+  "home_current_branch": "አሁን ያለው ቅርንጫፍ",
+  "home_home_branch": "የመነሻ ቅርንጫፍ",
+  "home_roles_title": "የተመደቡ ሚናዎች",
+  "btn_ok": "እሺ",
+  "toast_branch_switched": "የአሁኑ ቅርንጫፍዎ አሁን {{branch}} ነው",
+  "toast_branch_switch_failed": "ቅርንጫፍ መቀየር አልተቻለም",
+
   "heading_user_management": "የተጠቃሚ አስተዳደር",
   "add_user": "ተጠቃሚ ጨምር",
   "form_title_edit_client": "ተጠቃሚ አርትዕ",

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import api from '../../api/axiosInstance';
 import { useLanguage } from '../../context/LanguageContext';
 import StatusChip from '../../components/ui/StatusChip';
@@ -82,25 +82,43 @@ function RestrictionItem({ dim }) {
 }
 
 // "Restrictions" section: every row restriction with the values this user is
-// allowed, resolved the same way a report run resolves them. Loaded when opened.
-export default function UserRestrictions({ userId }) {
+// allowed, resolved the same way a report run resolves them. Loaded when
+// opened — or right away when defaultOpen is set. `endpoint` is the user's own
+// self-service route (/client/restrictions) — there is no admin-side
+// equivalent: Account Class now requires the user's *current* branch
+// (P_CURR_BRANCH), which only exists for a logged-in client's own active
+// session, so an admin viewing another user's record has nothing to resolve
+// it against.
+export default function UserRestrictions({ endpoint, defaultOpen = false }) {
   const { t } = useLanguage();
-  const [state, setState] = useState({ loading: false, error: null, data: null });
+  // defaultOpen starts already "loading" via this initializer (not a setState
+  // call inside the mount effect below) so the fetch it kicks off only ever
+  // updates state from its own .then/.catch, never synchronously in an effect.
+  const [state, setState] = useState(() => (defaultOpen ? { loading: true, error: null, data: null } : { loading: false, error: null, data: null }));
+
+  const fetchData = () => {
+    api.get(endpoint)
+      .then((res) => setState({ loading: false, error: null, data: res.data.data }))
+      .catch((err) => setState({ loading: false, error: err.response?.data?.message || t('restrictions_load_failed'), data: null }));
+  };
 
   const load = () => {
     if (state.data || state.loading) return;
     setState({ loading: true, error: null, data: null });
-    api.get(`/admin/clients/${userId}/restrictions`)
-      .then((res) => setState({ loading: false, error: null, data: res.data.data }))
-      .catch((err) => setState({ loading: false, error: err.response?.data?.message || t('restrictions_load_failed'), data: null }));
+    fetchData();
   };
+
+  useEffect(() => {
+    if (defaultOpen) fetchData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fetch once on mount only
+  }, []);
 
   const summary = state.data
     ? state.data.dimensions.map((d) => `${d.name}: ${d.restricted ? d.values.length : t('restrictions_unrestricted').toLowerCase()}`).join(' · ')
     : null;
 
   return (
-    <DetailSection title={t('restrictions_title')} summary={summary} onOpen={load}>
+    <DetailSection title={t('restrictions_title')} summary={summary} defaultOpen={defaultOpen} onOpen={load}>
       {state.loading && <div style={s.note}>{t('loading')}</div>}
       {state.error && <div style={s.error}>{state.error}</div>}
       {state.data && (

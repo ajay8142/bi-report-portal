@@ -20,6 +20,15 @@ exports.login = async (req, res) => {
   if (!user.IS_ACTIVE)
     return res.status(403).json({ success: false, message: 'Account is disabled' });
 
+  // A client's branch switch (clientController.switchBranch) only lasts for
+  // that login — every fresh login starts over at their SMTB_USER.HOME_BRANCH,
+  // never whatever branch they last switched to. Clearing CURRENT_BRANCH here
+  // makes that the case: with it NULL, getBranchInfo already falls back to the
+  // home branch.
+  if (user.ROLE === 'CLIENT') {
+    await db.execute(`UPDATE USERS SET CURRENT_BRANCH = NULL WHERE USER_ID = :id`, { id: user.USER_ID });
+  }
+
   // Short UI/report locale code (en/fr/ar/...) — drives both the portal's own
   // language and the default report generation locale (see clientController.runReport).
   const language = (user.REPORT_LANGUAGE || 'EN').toLowerCase();

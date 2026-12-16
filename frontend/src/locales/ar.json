@@ -47,6 +47,16 @@
   "card_total_clients": "إجمالي المستخدمين",
   "toast_dashboard_failed": "فشل تحميل لوحة التحكم",
 
+  "heading_home": "الرئيسية",
+  "home_branch_label": "الفرع",
+  "home_select_branch": "اختر الفرع",
+  "home_current_branch": "الفرع الحالي",
+  "home_home_branch": "الفرع الرئيسي",
+  "home_roles_title": "الأدوار المخصصة",
+  "btn_ok": "موافق",
+  "toast_branch_switched": "فرعك الحالي الآن هو {{branch}}",
+  "toast_branch_switch_failed": "تعذر تبديل الفرع",
+
   "heading_user_management": "إدارة المستخدمين",
   "add_user": "إضافة مستخدم",
   "form_title_edit_client": "تعديل المستخدم",

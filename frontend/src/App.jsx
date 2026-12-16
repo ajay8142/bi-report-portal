@@ -12,6 +12,7 @@ import AssignReports from './pages/admin/AssignReports';
 import MaskingRules from './pages/admin/MaskingRules';
 import ReportLogs from './pages/admin/ReportLogs';
 import Profile from './pages/shared/Profile';
+import Home from './pages/client/Home';
 import GenerateReport from './pages/client/GenerateReport';
 import ReportHistory from './pages/client/ReportHistory';
 import TraceViewer from './pages/admin/TraceViewer';
@@ -60,7 +61,8 @@ export default function App() {
 
               {/* Client Routes */}
               <Route path="/client" element={<ProtectedRoute role="CLIENT"><ClientLayout /></ProtectedRoute>}>
-                <Route index element={<Navigate to="generate" replace />} />
+                <Route index element={<Navigate to="home" replace />} />
+                <Route path="home"     element={<Home />} />
                 <Route path="profile"  element={<Profile />} />
                 <Route path="generate" element={<GenerateReport />} />
                 <Route path="history"  element={<ReportHistory />} />

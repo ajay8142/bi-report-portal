@@ -1,4 +1,7 @@
-// Data masking helpers for the admin Masking page.
+// Data masking helpers for the admin Masking page. A rule names a business
+// concept (e.g. "Account Number") from the masking dictionary
+// (backend/config/maskingDimensions.seed.json) rather than a raw column name;
+// the mask-type math itself is unaffected by that.
 // maskValue is a copy of backend/services/maskingEngine.js maskValue (the
 // rows' final masking pass, which gives the same result as the masking SQL),
 // so the page's live example shows exactly what a report will show.

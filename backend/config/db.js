@@ -44,6 +44,10 @@ const REQUIRED_COLUMNS = [
   { table: 'USERS',      column: 'DEBUG_ENABLED', ddl: 'ALTER TABLE USERS ADD (DEBUG_ENABLED NUMBER(1) DEFAULT 0 NOT NULL)' },
   { table: 'AUDIT_LOGS', column: 'TRACE_REPORT',  ddl: 'ALTER TABLE AUDIT_LOGS ADD (TRACE_REPORT BLOB)' },
   { table: 'REPORT_ASSIGNMENTS', column: 'MASKING_FLAG', ddl: "ALTER TABLE REPORT_ASSIGNMENTS ADD (MASKING_FLAG CHAR(1) DEFAULT 'N' NOT NULL)" },
+  // The FLEXCUBE branch a client is currently working in — NULL until they
+  // switch away from their SMTB_USER.HOME_BRANCH for the first time; see
+  // clientController.js's branch endpoints.
+  { table: 'USERS', column: 'CURRENT_BRANCH', ddl: 'ALTER TABLE USERS ADD (CURRENT_BRANCH VARCHAR2(20))' },
 ];
 
 // Tables created on startup when missing (same idea as REQUIRED_COLUMNS).

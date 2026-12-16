@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import api from '../../api/axiosInstance';
 import toast from 'react-hot-toast';
@@ -10,11 +10,14 @@ import StatusChip from '../../components/ui/StatusChip';
 import { TableSkeleton } from '../../components/ui/Skeleton';
 
 // Admin "Masking" page: the shared list of masked columns (MASKING_RULES).
+// A rule names a business concept (e.g. "Account Number"), picked from the
+// masking dictionary (backend/config/maskingDimensions.seed.json), not a raw
+// column name — maskingEngine.js resolves it to every column-name synonym the
+// dictionary lists and masks any report output column matching one of them.
 // A user sees these columns masked in a report when that report's assignment
-// has Masking switched on (Assign Reports). The backend finds them in each
-// report's SQL by name, also when the SQL renames them (maskingEngine.js).
+// has Masking switched on (Assign Reports).
 
-const EMPTY = { columnName: '', maskType: 'SHOW_LAST', showFirst: 4, showLast: 2, maskChar: 'X', isActive: true };
+const EMPTY = { businessName: '', maskType: 'SHOW_LAST', showFirst: 4, showLast: 2, maskChar: 'X', isActive: true };
 const SAMPLE = '1234567890';
 const MASK_CHAR = /^[!#-&(-~]$/; // same rule as the backend: one printable ASCII character, not a quote
 const tone = (name) => ({ background: `var(--tone-${name}-bg)`, color: `var(--tone-${name}-fg)` });
@@ -28,13 +31,10 @@ export default function MaskingRules() {
   const [editId, setEditId]     = useState(null);
   const [saving, setSaving]     = useState(false);
   const [sample, setSample]     = useState(SAMPLE);
-  const [options, setOptions]   = useState({ q: '', list: [] });
-  const [searching, setSearching] = useState(false);
-  const searchSeq = useRef(0);
+  const [businessNames, setBusinessNames] = useState([]);
 
   const { register, handleSubmit, reset, control, formState: { errors } } = useForm({ defaultValues: EMPTY });
   const form = useWatch({ control });
-  const columnName = String(form.columnName || '').trim().toUpperCase();
 
   useEffect(() => {
     let alive = true;
@@ -46,26 +46,16 @@ export default function MaskingRules() {
   }, [reloadKey, t]);
   const reload = () => setReloadKey((k) => k + 1);
 
-  // Column picker: column names in the database containing what was typed
-  // (after a short pause; the lookup takes a second or two on a large schema).
+  // The masking dictionary's business names (Account Number, Email Address,
+  // ...) — a fixed, small list, so fetched once rather than searched as typed.
   useEffect(() => {
-    if (!showForm || columnName.length < 3 || !/^[A-Z0-9_$#]+$/.test(columnName)) return undefined;
-    const seq = ++searchSeq.current;
-    const timer = setTimeout(() => {
-      setSearching(true);
-      api.get('/admin/masking-rules/columns', { params: { q: columnName } })
-        .then((res) => { if (seq === searchSeq.current) setOptions({ q: columnName, list: res.data.data }); })
-        .catch(() => { if (seq === searchSeq.current) setOptions({ q: columnName, list: [] }); })
-        .finally(() => { if (seq === searchSeq.current) setSearching(false); });
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [columnName, showForm]);
-  const suggestions = columnName.length >= 3 && columnName.includes(options.q) ? options.list : [];
+    let alive = true;
+    api.get('/admin/masking-rules/business-names')
+      .then((res) => { if (alive) setBusinessNames(res.data.data); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
 
-  const columnField = register('columnName', {
-    required: t('validation_required'),
-    pattern: { value: /^[A-Za-z][A-Za-z0-9_$#]*$/, message: t('validation_masking_column') },
-  });
   const countRules = {
     required: t('validation_required'),
     valueAsNumber: true,
@@ -77,7 +67,7 @@ export default function MaskingRules() {
   const openAdd = () => { reset(EMPTY); setEditId(null); setShowForm(true); scrollToForm(); };
   const openEdit = (r) => {
     reset({
-      columnName: r.columnName,
+      businessName: r.businessName,
       maskType: r.maskType,
       showFirst: r.showFirst || EMPTY.showFirst,
       showLast: r.showLast || EMPTY.showLast,
@@ -92,7 +82,7 @@ export default function MaskingRules() {
 
   const onSubmit = async (data) => {
     const body = {
-      columnName: data.columnName.trim().toUpperCase(),
+      businessName: data.businessName,
       maskType: data.maskType,
       ...(usesFirst(data.maskType) ? { showFirst: Number(data.showFirst) } : {}),
       ...(usesLast(data.maskType) ? { showLast: Number(data.showLast) } : {}),
@@ -112,7 +102,7 @@ export default function MaskingRules() {
   };
 
   const onDelete = async (r) => {
-    if (!window.confirm(t('confirm_delete_masking_rule', { column: r.columnName }))) return;
+    if (!window.confirm(t('confirm_delete_masking_rule', { column: r.businessName }))) return;
     try {
       await api.delete(`/admin/masking-rules/${r.ruleId}`);
       toast.success(t('toast_masking_rule_deleted'));
@@ -137,24 +127,18 @@ export default function MaskingRules() {
           <form onSubmit={handleSubmit(onSubmit)}>
             <div style={s.formRow}>
               <div style={{ ...s.field, minWidth: '260px' }}>
-                <label style={s.label} htmlFor="mask-column">{t('masking_column')} *</label>
-                <input
-                  id="mask-column"
-                  style={{ ...s.input, fontFamily: 'monospace' }}
-                  list="mask-column-options"
-                  autoComplete="off"
-                  spellCheck={false}
-                  {...columnField}
-                  onChange={(e) => { e.target.value = e.target.value.toUpperCase(); columnField.onChange(e); }}
-                />
-                <datalist id="mask-column-options">
-                  {suggestions.map((o) => (
-                    <option key={o.columnName} value={o.columnName} label={t('masking_in_tables', { count: o.tableCount })} />
-                  ))}
-                </datalist>
-                {errors.columnName
-                  ? <span style={s.err}>{errors.columnName.message}</span>
-                  : <span style={s.help}>{searching ? t('masking_searching') : t('masking_column_hint')}</span>}
+                <label style={s.label} htmlFor="mask-business-name">{t('masking_business_name')} *</label>
+                <select
+                  id="mask-business-name"
+                  style={s.input}
+                  {...register('businessName', { required: t('validation_required') })}
+                >
+                  <option value="" disabled>{t('select_dash')}</option>
+                  {businessNames.map((o) => <option key={o.name} value={o.name}>{o.name}</option>)}
+                </select>
+                {errors.businessName
+                  ? <span style={s.err}>{errors.businessName.message}</span>
+                  : <span style={s.help}>{t('masking_business_name_hint')}</span>}
               </div>
               <div style={s.field}>
                 <label style={s.label} htmlFor="mask-type">{t('masking_type')} *</label>
@@ -215,7 +199,7 @@ export default function MaskingRules() {
       )}
 
       {!loaded ? (
-        <TableSkeleton headers={[t('col_sno'), t('col_column'), t('col_mask'), t('col_example'), t('col_status'), t('col_actions')]} />
+        <TableSkeleton headers={[t('col_sno'), t('col_business_name'), t('col_mask'), t('col_example'), t('col_status'), t('col_actions')]} />
       ) : rules.length === 0 ? (
         <EmptyState
           icon="shield"
@@ -229,7 +213,7 @@ export default function MaskingRules() {
             <thead>
               <tr>
                 <th style={{ ...s.th, ...s.thNum }}>{t('col_sno')}</th>
-                <th style={s.th}>{t('col_column')}</th>
+                <th style={s.th}>{t('col_business_name')}</th>
                 <th style={s.th}>{t('col_mask')}</th>
                 <th style={s.th}>{t('col_example')}</th>
                 <th style={s.th}>{t('col_status')}</th>
@@ -240,7 +224,7 @@ export default function MaskingRules() {
               {rules.map((r, i) => (
                 <tr key={r.ruleId} style={i % 2 === 0 ? s.rowEven : s.rowOdd}>
                   <td style={{ ...s.td, ...s.tdNum }}>{i + 1}</td>
-                  <td style={{ ...s.td, fontFamily: 'monospace', fontWeight: 600 }}>{r.columnName}</td>
+                  <td style={{ ...s.td, fontWeight: 600 }}>{r.businessName}</td>
                   <td style={s.td}>{describeMask(t, r)}{r.maskChar && r.maskChar !== 'X' ? ` · ${r.maskChar}` : ''}</td>
                   <td style={{ ...s.td, fontFamily: 'monospace', whiteSpace: 'nowrap' }}>{SAMPLE} → {maskValue(SAMPLE, r)}</td>
                   <td style={s.td}>

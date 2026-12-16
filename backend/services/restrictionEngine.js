@@ -685,7 +685,10 @@ function parameterBindsOf(originalSql, params) {
 // user's assignment has Masking ON: each restricted query is then wrapped so
 // its sensitive columns come back masked, and the rows get a final masking
 // pass (see maskingEngine.js). Without it the path is exactly the unmasked one.
-async function getRestrictedDatasets(datasets, params, flexcubeUserId, { masking = null } = {}) {
+// `currBranch` is the user's resolved current branch (clientController.resolveCurrentBranch)
+// — passed through to restrictionValues.resolveRestrictions for the Account
+// Class dimension, whose FLEXCUBE function now requires it (P_CURR_BRANCH).
+async function getRestrictedDatasets(datasets, params, flexcubeUserId, { masking = null, currBranch = null } = {}) {
   const reportingToolService = require('./reportingToolService');
   const restrictionValues = require('./restrictionValues');
   const maskingEngine = masking ? require('./maskingEngine') : null;
@@ -708,7 +711,7 @@ async function getRestrictedDatasets(datasets, params, flexcubeUserId, { masking
   if (!(dimensionConfigs || []).some((d) => d.value_source_type === 'core_banking_query' && (d.column_names || []).length)) {
     throw new Error('Row-level restriction is not configured (no dimension resolves its values from FLEXCUBE) — refusing to run reports unfiltered.');
   }
-  const restrictions = await restrictionValues.resolveRestrictions(flexcubeUserId);
+  const restrictions = await restrictionValues.resolveRestrictions(flexcubeUserId, currBranch);
   const configuredDims = dimensionConfigs.filter((d) => (d.column_names || []).length);
   if (masking) {
     trace.step('masking', `Masking is ON for this run — ${masking.rules.length} active rule(s)`, () => ({

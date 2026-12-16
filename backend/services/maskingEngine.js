@@ -6,10 +6,16 @@
 //  Row restriction (restrictionEngine) decides WHICH rows a user sees;
 //  masking decides how sensitive values LOOK.
 //
-//  Rules: one shared list (MASKING_RULES), one row per column name, each with
-//  its own mask type. A column of a report's result is masked when
-//   * its output name is a rule's column  (a.cust_no, x AS cust_no, SELECT *), or
-//   * its value IS a rule's column under another name: A.CUST_AC_NO AS
+//  Rules: one shared list (MASKING_RULES), one row per BUSINESS NAME (e.g.
+//  "Account Number", "Email Address" — see config/maskingDimensions.seed.json,
+//  the same name -> column-names dictionary pattern as
+//  config/restrictionDimensions.seed.json, just without that file's
+//  package/priority/mode fields), each with its own mask type. An admin picks
+//  the business name, never a raw column name, so a column of a report's
+//  result is masked when
+//   * its output name is ANY of that business name's known column-name
+//     synonyms (a.cust_no, x AS cust_no, SELECT *), or
+//   * its value IS one of those columns under another name: A.CUST_AC_NO AS
 //     Account_Number, TRIM/TO_CHAR/NVL/... of it, a CASE/DECODE result, an
 //     operand of ||, or an inline view's / CTE's column that is (recursively).
 //  A column only used as a KEY is not masked — scalar sub-query lookups,
@@ -62,11 +68,49 @@ const RE_FROM_KW = rx(`${NB}FROM(?![\\w$#])`);
 
 // ---------- 1. rules ----------
 
-// One rule as the engine uses it: { id, column, type, first, last, char }.
-// Anything malformed fails CLOSED (hides more, never less).
+// The masking dictionary: business name -> its known column-name synonyms
+// (config/maskingDimensions.seed.json — same name -> column_names[] shape as
+// restrictionDimensions.seed.json, loaded the same way: read once, cached in
+// memory for the process lifetime). An admin's masking rule names one of
+// these business names; this is what resolves it to actual column names.
+const path = require('path');
+const fs = require('fs');
+const DICTIONARY_PATH = path.join(__dirname, '..', 'config', 'maskingDimensions.seed.json');
+let _dictionary = null;
+function loadDictionary() {
+  if (_dictionary) return _dictionary;
+  try {
+    const parsed = JSON.parse(fs.readFileSync(DICTIONARY_PATH, 'utf8'));
+    _dictionary = Array.isArray(parsed) ? parsed : [];
+  } catch (err) {
+    console.error('🚨 Could not load masking dictionary (maskingDimensions.seed.json):', err.message);
+    _dictionary = [];
+  }
+  return _dictionary;
+}
+let _dictionaryByName = null;
+function dictionaryByName() {
+  if (_dictionaryByName) return _dictionaryByName;
+  _dictionaryByName = new Map();
+  for (const d of loadDictionary()) if (d && d.name) _dictionaryByName.set(String(d.name).trim().toUpperCase(), d);
+  return _dictionaryByName;
+}
+// The business names an admin can pick from, for the "Add masked column" form.
+function getBusinessNames() {
+  return loadDictionary().map((d) => ({ name: d.name, columnCount: (d.column_names || []).length }));
+}
+
+// One rule as the engine uses it: { id, businessName, columns, type, first, last, char }.
+// `columns` is every known column-name synonym for that business name (from
+// the dictionary above) — a report's output column is masked when its name is
+// any of them, not just one exact column. Anything malformed fails CLOSED
+// (hides more, never less); a business name with no dictionary entry (e.g. a
+// renamed/removed one) resolves to no columns, so the rule matches nothing.
 function normalizeRule(r) {
   const pick = (...keys) => { for (const k of keys) if (r[k] !== undefined && r[k] !== null) return r[k]; return undefined; };
-  const column = String(pick('COLUMN_NAME', 'column', 'columnName') || '').trim().toUpperCase();
+  const businessName = String(pick('COLUMN_NAME', 'businessName', 'business_name') || '').trim();
+  const dict = dictionaryByName().get(businessName.toUpperCase());
+  const columns = dict ? [...new Set((dict.column_names || []).map((c) => String(c).trim().toUpperCase()).filter(Boolean))] : [];
   let type = String(pick('MASK_TYPE', 'type', 'maskType') || '').trim().toUpperCase();
   const count = (v) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? Math.min(n, MAX_VISIBLE) : 0; };
   let first = count(pick('SHOW_FIRST', 'first', 'showFirst'));
@@ -79,7 +123,7 @@ function normalizeRule(r) {
   if (type === 'SHOW_FIRST' || type === 'MASK_ALL') last = 0;
   let char = Array.from(String(pick('MASK_CHAR', 'char', 'maskChar') ?? 'X'))[0] || 'X';
   if (/\s/.test(char)) char = 'X';
-  return { id: pick('RULE_ID', 'id', 'ruleId') ?? null, column, type, first, last, char };
+  return { id: pick('RULE_ID', 'id', 'ruleId') ?? null, businessName, columns, type, first, last, char };
 }
 
 function describeRule(rule) {
@@ -98,12 +142,17 @@ async function loadActiveRules() {
     `SELECT RULE_ID, COLUMN_NAME, MASK_TYPE, SHOW_FIRST, SHOW_LAST, MASK_CHAR
        FROM MASKING_RULES WHERE IS_ACTIVE = 1 ORDER BY COLUMN_NAME`
   );
-  return r.rows.map(normalizeRule).filter((x) => x.column);
+  return r.rows.map(normalizeRule).filter((x) => x.businessName && x.columns.length);
 }
 
+// Every column-name synonym of every rule, pointing back at its rule — the
+// same rule is reachable under any of its business name's column names.
 function ruleIndex(rules) {
   const byName = new Map();
-  for (const r of rules || []) if (r && r.column && !byName.has(r.column)) byName.set(r.column, r);
+  for (const r of rules || []) {
+    if (!r || !r.columns) continue;
+    for (const col of r.columns) if (col && !byName.has(col)) byName.set(col, r);
+  }
   return byName;
 }
 
@@ -119,7 +168,7 @@ function ruleForName(index, name, allNames) {
 
 // Of several rules that could apply to one value, the one that reveals least.
 function strictest(rules) {
-  return [...rules].sort((a, b) => (a.first + a.last) - (b.first + b.last) || a.column.localeCompare(b.column))[0];
+  return [...rules].sort((a, b) => (a.first + a.last) - (b.first + b.last) || a.businessName.localeCompare(b.businessName))[0];
 }
 
 // ---------- 2. the mask itself: Oracle expression + its exact JS mirror ----------
@@ -783,12 +832,12 @@ async function maskSelectList(sql, rules, label = '') {
     if (!rule) return;
     picks.push({
       pos: i, name: c.name, type: c.dbTypeName, rule,
-      matchedBy: byName ? 'output name' : `value of ${via.map((r) => r.column).join(', ')}`,
+      matchedBy: byName ? 'output name' : `value of ${via.map((r) => r.businessName).join(', ')}`,
       items: lineage.byPos[i].items,
     });
   });
-  const columns = picks.map((p) => ({ name: p.name, rule: p.rule.column, how: describeRule(p.rule), matchedBy: p.matchedBy, items: p.items }));
-  const rowPass = picks.map((p) => ({ name: p.name, column: p.rule.column }));
+  const columns = picks.map((p) => ({ name: p.name, rule: p.rule.businessName, how: describeRule(p.rule), matchedBy: p.matchedBy, items: p.items }));
+  const rowPass = picks.map((p) => ({ name: p.name, rule: p.rule }));
   const notes = { lineageError, unaligned: lineage.unaligned };
   if (!picks.length) {
     trace.step('masking', `No masked column in this query's output${tag}`, { dataset: label, outputColumns: cols.map((c) => c.name), ...notes });
@@ -840,7 +889,7 @@ async function maskSelectList(sql, rules, label = '') {
 function maskRows(rows, rules, rowPass = []) {
   const index = ruleIndex(rules);
   if (!index.size || !Array.isArray(rows) || !rows.length) return [];
-  const extra = new Map(rowPass.map((r) => [r.name, index.get(r.column)]).filter(([, r]) => r));
+  const extra = new Map(rowPass.map((r) => [r.name, r.rule]).filter(([, r]) => r));
   const keys = new Set();
   for (const row of rows.slice(0, 50)) for (const k of Object.keys(row)) keys.add(k);
   const allNames = new Set([...keys].map((k) => String(k).toUpperCase()));
@@ -854,6 +903,7 @@ function maskRows(rows, rules, rowPass = []) {
 
 module.exports = {
   MASK_TYPES,
+  getBusinessNames,
   normalizeRule,
   describeRule,
   loadActiveRules,

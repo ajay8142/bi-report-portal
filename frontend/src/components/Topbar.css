@@ -248,3 +248,32 @@
 .topbar-menu-logout:focus-visible {
   background: rgba(198, 40, 40, 0.12);
 }
+
+/* ---- Branch switcher (client navbar): "Branch: 000" + its popover ---- */
+
+.topbar-branch-select-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+}
+
+/* .topbar-menu-item sits on the dropdown's own light surface, so an OK button
+   needs its own solid color — reusing .topbar-link (styled for the dark navbar)
+   here left it white-on-white and invisible. */
+.topbar-menu-ok-btn {
+  padding: 6px 14px;
+  background: var(--brand);
+  color: #fff;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.topbar-menu-ok-btn:hover,
+.topbar-menu-ok-btn:focus-visible {
+  background: var(--brand-strong);
+}

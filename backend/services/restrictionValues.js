@@ -8,7 +8,8 @@
 //
 //  Restrictions no longer depend on a role: the FLEXCUBE functions in
 //  PKG_USER_REPORT_RESTRICTION take only the user (and, for the product
-//  dimension, the module list), so a role is neither looked up nor passed.
+//  dimension, the module list; for Account Class, the user's current
+//  branch — P_CURR_BRANCH), so a role is neither looked up nor passed.
 //  (The old role-based version called each function once per role the user
 //  held and UNIONed the results.)
 // ============================================================
@@ -17,7 +18,11 @@ const db = require('../config/db');
 const reportingToolService = require('./reportingToolService');
 const trace = require('./traceService');
 
-async function resolveRestrictions(flexcubeUserId) {
+// `currBranch` is the caller's resolved current branch (USERS.CURRENT_BRANCH,
+// falling back to SMTB_USER.HOME_BRANCH — see clientController.resolveCurrentBranch).
+// Only dimensions whose value_source_config has needs_current_branch (Account
+// Class) use it; every other dimension ignores it.
+async function resolveRestrictions(flexcubeUserId, currBranch = null) {
   const startedMs = Date.now(); // trace evidence: when value resolution began / how long it took
   const dimensions = await reportingToolService.getRestrictionConfig();
   const configured = dimensions.filter((d) => d.value_source_type === 'core_banking_query');
@@ -53,6 +58,10 @@ async function resolveRestrictions(flexcubeUserId) {
       const fn = cfg.function;
       if (!fn) throw new Error(`Dimension '${dim.name}' has mode='function' but no function configured.`);
 
+      if (cfg.needs_current_branch && !currBranch) {
+        throw new Error(`Dimension '${dim.name}' requires the user's current branch (P_CURR_BRANCH) but none was resolved — refusing to resolve it unrestricted.`);
+      }
+
       let modulesLiteral = null;
       if (cfg.modules_from) {
         const { table: mTable, column: mColumn } = cfg.modules_from;
@@ -75,10 +84,15 @@ async function resolveRestrictions(flexcubeUserId) {
         modulesLiteral = `'${moduleCodes.join(',')}'`; // validated [A-Za-z0-9_] above — safe to inline
       }
 
-      const sql = modulesLiteral
-        ? `SELECT COLUMN_VALUE AS VAL FROM TABLE(${fn}(:userName, ${modulesLiteral}))`
-        : `SELECT COLUMN_VALUE AS VAL FROM TABLE(${fn}(:userName))`;
-      const r = await db.execute(sql, { userName: flexcubeUserId });
+      const argParts = [':userName'];
+      const bindParams = { userName: flexcubeUserId };
+      if (cfg.needs_current_branch) {
+        argParts.push(':currBranch');
+        bindParams.currBranch = currBranch;
+      }
+      if (modulesLiteral) argParts.push(modulesLiteral);
+      const sql = `SELECT COLUMN_VALUE AS VAL FROM TABLE(${fn}(${argParts.join(', ')}))`;
+      const r = await db.execute(sql, bindParams);
       for (const row of r.rows) {
         if (row.VAL != null) values.add(String(row.VAL).trim());
       }
@@ -103,7 +117,7 @@ async function resolveRestrictions(flexcubeUserId) {
       durationMs: Date.now() - dimStartedMs,
       outcome: 'Resolved — the report may only show rows whose value is in this list',
       source: cfg.mode === 'function'
-        ? `${cfg.function}(user${cfg.modules_from ? ', modules' : ''})`
+        ? `${cfg.function}(user${cfg.needs_current_branch ? ', branch' : ''}${cfg.modules_from ? ', modules' : ''})`
         : `SELECT DISTINCT ${cfg.column} FROM ${cfg.table} WHERE USER_ID = user ${cfg.where || ''}`.trim(),
       allowedValueCount: values.size,
       allowedValues: [...values].sort(),

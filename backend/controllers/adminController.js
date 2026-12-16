@@ -6,6 +6,7 @@ const bcrypt   = require('bcryptjs');
 const oracledb = require('oracledb');
 const db       = require('../config/db');
 const reportEngine = require('../config/reportEngine');
+const maskingEngine = require('../services/maskingEngine');
 const { RETENTION_DAYS, WITHIN_RETENTION } = require('../services/logRetention');
 
 // Forwards every call to whichever engine (bipSoapService / reportingToolService)
@@ -190,34 +191,43 @@ exports.deleteClient = async (req, res) => {
   res.json({ success: true, message: 'Client deleted' });
 };
 
-// GET /admin/clients/:id/restrictions — what the row restriction lets this user see:
-// every restriction dimension with the user's allowed values, resolved exactly as a
-// report run does (restrictionValues, from the user's FLEXCUBE login = USER_NAME).
-// A dimension not in the result is unrestricted (no value source, or the user is
-// not configured for it).
-exports.getClientRestrictions = async (req, res) => {
-  const reportingToolService = require('../services/reportingToolService');
-  const restrictionValues = require('../services/restrictionValues');
+// The admin-side "Restrictions" panel (GET /admin/clients/:id/restrictions)
+// was removed: PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES now
+// requires the user's *current* branch (P_CURR_BRANCH), which only exists
+// for a logged-in client's own active session (USERS.CURRENT_BRANCH /
+// SMTB_USER.HOME_BRANCH) — an admin viewing another user's record has no such
+// context to resolve. Restrictions are now shown only on the client's own
+// Home page (clientController.getRestrictions). In its place: every
+// Branch Code / Role ID combination this user holds (SMTB_USER_ROLE, filtered
+// by SMTB_USER.BRANCHES_ALLOWED the same way clientController's own
+// ALLOWED_BRANCHES_SQL is) — no current-branch concept needed, so this works
+// fine for an admin looking at any user.
+const USER_ROLES_SQL = `
+  SELECT DISTINCT
+         UR.BRANCH_CODE,
+         UR.ROLE_ID
+    FROM SMTB_USER_ROLE UR
+    JOIN SMTB_USER      U
+      ON U.USER_ID = UR.USER_ID
+   WHERE UR.USER_ID = :userName
+     AND (
+           ( U.BRANCHES_ALLOWED = 'A'
+             AND EXISTS (SELECT 1 FROM SMTB_USER_BRANCHES UB WHERE UB.USER_ID = UR.USER_ID AND UB.BRANCH = UR.BRANCH_CODE) )
+        OR
+           ( U.BRANCHES_ALLOWED = 'D'
+             AND NOT EXISTS (SELECT 1 FROM SMTB_USER_BRANCHES UB WHERE UB.USER_ID = UR.USER_ID AND UB.BRANCH = UR.BRANCH_CODE) )
+         )
+   ORDER BY UR.BRANCH_CODE, UR.ROLE_ID
+`;
+
+// GET /admin/clients/:id/user-roles
+exports.getUserRoles = async (req, res) => {
   const u = await db.execute(`SELECT USER_NAME FROM USERS WHERE USER_ID=:id`, { id: Number(req.params.id) });
   if (!u.rows.length) return res.status(404).json({ success: false, message: 'User not found' });
   const userName = u.rows[0].USER_NAME;
-  const dims = await reportingToolService.getRestrictionConfig();
-  let resolved;
-  try {
-    resolved = await restrictionValues.resolveRestrictions(userName);
-  } catch (err) {
-    return res.status(502).json({ success: false, message: `Could not look up this user's restrictions: ${err.message}` });
-  }
-  // Shown, in this order and under these names: Branch Code, Account Class,
-  // Product Code. Currency and GL Code are left out (neither has a value source).
-  const SHOWN = [['BRANCH', 'Branch Code'], ['ACCOUNT CLASS', 'Account Class'], ['PRODUCT CODE', 'Product Code']];
-  const dimensions = SHOWN.map(([key, label]) => {
-    const d = (dims || []).find((x) => (x.name || '').trim().toUpperCase() === key);
-    if (!d) return null;
-    const r = resolved[d.dimension_id];
-    return { id: d.dimension_id, name: label, restricted: !!r, values: r ? [...r.values].sort() : [] };
-  }).filter(Boolean);
-  res.json({ success: true, data: { flexcubeUser: userName, dimensions } });
+  const r = await db.execute(USER_ROLES_SQL, { userName });
+  const roles = r.rows.map((row) => ({ branchCode: row.BRANCH_CODE, roleId: row.ROLE_ID }));
+  res.json({ success: true, data: { flexcubeUser: userName, roles } });
 };
 
 exports.getAssignments = async (req, res) => {
@@ -354,12 +364,18 @@ exports.disableAllAssignments = async (req, res) => {
 };
 
 // ── Data masking rules (admin Masking page; used by services/maskingEngine.js) ──
-// One row per column name, each with its own mask type. Whether a user's run of a
-// report is masked is the assignment's MASKING_FLAG (setAssignmentFlag above).
+// One row per BUSINESS NAME (e.g. "Account Number", "Email Address" — see
+// config/maskingDimensions.seed.json), each with its own mask type. An admin
+// picks the business name from that dictionary, never a raw column name —
+// maskingEngine.js resolves it to every column-name synonym the dictionary
+// lists and masks any report output column matching one of them. The DB
+// column is still named COLUMN_NAME (no schema change), it just now holds the
+// business name string instead of a literal column name. Whether a user's run
+// of a report is masked is the assignment's MASKING_FLAG (setAssignmentFlag above).
 
 const maskingRuleOut = (r) => ({
   ruleId: r.RULE_ID,
-  columnName: r.COLUMN_NAME,
+  businessName: r.COLUMN_NAME,
   maskType: r.MASK_TYPE,
   showFirst: r.SHOW_FIRST,
   showLast: r.SHOW_LAST,
@@ -369,7 +385,7 @@ const maskingRuleOut = (r) => ({
 });
 
 const maskingRuleBinds = (b) => ({
-  columnName: b.columnName,
+  columnName: b.businessName,
   maskType: b.maskType,
   showFirst: b.showFirst || 0,
   showLast: b.showLast || 0,
@@ -377,8 +393,8 @@ const maskingRuleBinds = (b) => ({
   isActive: b.isActive === false ? 0 : 1,
 });
 
-const duplicateColumn = (res, columnName) =>
-  res.status(409).json({ success: false, message: `A masking rule for ${columnName} already exists` });
+const duplicateColumn = (res, businessName) =>
+  res.status(409).json({ success: false, message: `A masking rule for ${businessName} already exists` });
 
 exports.getMaskingRules = async (req, res) => {
   const r = await db.execute(
@@ -397,7 +413,7 @@ exports.createMaskingRule = async (req, res) => {
       { ruleId, ...maskingRuleBinds(req.body) }
     );
   } catch (err) {
-    if (/ORA-00001/.test(err.message)) return duplicateColumn(res, req.body.columnName);
+    if (/ORA-00001/.test(err.message)) return duplicateColumn(res, req.body.businessName);
     throw err;
   }
   res.status(201).json({ success: true, message: 'Masking rule added', data: { ruleId } });
@@ -414,7 +430,7 @@ exports.updateMaskingRule = async (req, res) => {
       { ruleId: req.params.id, ...maskingRuleBinds(req.body) }
     );
   } catch (err) {
-    if (/ORA-00001/.test(err.message)) return duplicateColumn(res, req.body.columnName);
+    if (/ORA-00001/.test(err.message)) return duplicateColumn(res, req.body.businessName);
     throw err;
   }
   if (!r.rowsAffected) return res.status(404).json({ success: false, message: 'Masking rule not found' });
@@ -427,36 +443,11 @@ exports.deleteMaskingRule = async (req, res) => {
   res.json({ success: true, message: 'Masking rule deleted' });
 };
 
-// GET /admin/masking-rules/columns?q= — column names in this schema's tables and views
-// (its own, and those behind its synonyms) containing q, with how many tables have each:
-// the Masking page's column picker. A read-only dictionary query of ~1-2s on a FLEXCUBE
-// schema, so answers are kept for a while.
-const COLUMN_SEARCH_TTL_MS = 10 * 60 * 1000;
-const columnSearchCache = new Map(); // q -> { at, data }
-const likeEscape = (s) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
-exports.getMaskingColumns = async (req, res) => {
-  const q = req.query.q || '';
-  if (q.length < 3) return res.json({ success: true, data: [] });
-  const hit = columnSearchCache.get(q);
-  if (hit && Date.now() - hit.at < COLUMN_SEARCH_TTL_MS) return res.json({ success: true, data: hit.data });
-  const r = await db.execute(
-    `SELECT COLUMN_NAME, COUNT(*) AS TABLE_COUNT FROM (
-       SELECT COLUMN_NAME, TABLE_NAME FROM USER_TAB_COLUMNS WHERE COLUMN_NAME LIKE :pattern ESCAPE '\\'
-       UNION
-       SELECT c.COLUMN_NAME, c.TABLE_NAME
-       FROM USER_SYNONYMS s JOIN ALL_TAB_COLUMNS c ON c.OWNER = s.TABLE_OWNER AND c.TABLE_NAME = s.TABLE_NAME
-       WHERE s.DB_LINK IS NULL AND c.COLUMN_NAME LIKE :pattern ESCAPE '\\'
-     )
-     GROUP BY COLUMN_NAME
-     ORDER BY CASE WHEN COLUMN_NAME = :exact THEN 0 WHEN COLUMN_NAME LIKE :prefix ESCAPE '\\' THEN 1 ELSE 2 END,
-              TABLE_COUNT DESC, COLUMN_NAME
-     FETCH FIRST 25 ROWS ONLY`,
-    { pattern: `%${likeEscape(q)}%`, prefix: `${likeEscape(q)}%`, exact: q }
-  );
-  const data = r.rows.map((x) => ({ columnName: x.COLUMN_NAME, tableCount: x.TABLE_COUNT }));
-  if (columnSearchCache.size > 300) columnSearchCache.clear();
-  columnSearchCache.set(q, { at: Date.now(), data });
-  res.json({ success: true, data });
+// GET /admin/masking-rules/business-names — the masking dictionary's business
+// names (config/maskingDimensions.seed.json), for the "Add masked column"
+// form's picker. Static for the process lifetime, no DB query needed.
+exports.getMaskingBusinessNames = (req, res) => {
+  res.json({ success: true, data: maskingEngine.getBusinessNames() });
 };
 
 // ── Branch Access ─────────────────────────────────────────────────────────────

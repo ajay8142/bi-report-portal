@@ -9,7 +9,8 @@ import Icon from '../../components/ui/Icon';
 import EmptyState from '../../components/ui/EmptyState';
 import StatusChip from '../../components/ui/StatusChip';
 import { TableSkeleton } from '../../components/ui/Skeleton';
-import UserRestrictions, { DetailSection } from './UserRestrictions';
+import { DetailSection } from './UserRestrictions';
+import UserRoles from './UserRoles';
 
 // USERS.REPORT_SERVER holds the backend's own tag for each engine (see
 // ENGINE_TO_SERVER in backend/config/reportEngine.js). Display it under the same
@@ -293,7 +294,7 @@ export default function Clients() {
                             </button>
                           </div>
                           </DetailSection>
-                          <UserRestrictions userId={c.USER_ID} />
+                          <UserRoles userId={c.USER_ID} />
                         </div>
                       </td>
                     </tr>

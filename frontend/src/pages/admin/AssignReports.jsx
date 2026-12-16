@@ -110,18 +110,6 @@ export default function AssignReports() {
     } catch (err) { toast.error(err.response?.data?.message || t('toast_toggle_failed')); }
   };
 
-  // The UI only ever offers one combined "Generate" switch (Print and Generate
-  // used to be independent toggles) — it drives both underlying DB columns
-  // together so PRINT_FLAG and GENERATE_FLAG never drift apart, without
-  // touching the columns themselves or the /assignments/flag endpoint.
-  const toggleGenerate = async (report, value) => {
-    try {
-      await Promise.all([setFlag(report, 'GENERATE', value), setFlag(report, 'PRINT', value)]);
-      setAssignments(prev => ({ ...prev, [report.absolutePath]: { ...prev[report.absolutePath], generateFlag: value, printFlag: value } }));
-      toast.success(value ? t('toast_generate_enabled') : t('toast_generate_disabled'));
-    } catch (err) { toast.error(err.response?.data?.message || t('toast_toggle_failed')); }
-  };
-
   const disableAll = async () => {
     if (!window.confirm(t('confirm_disable_all'))) return;
     try {
@@ -197,7 +185,7 @@ export default function AssignReports() {
           {loading && (
             <TableSkeleton
               headers={activeModule
-                ? [t('col_sno'), t('col_report_name'), t('col_generate'), t('col_masking'), t('col_assigned')]
+                ? [t('col_sno'), t('col_report_name'), t('col_masking'), t('col_assigned')]
                 : [t('col_sno'), t('col_module_name')]}
             />
           )}
@@ -242,7 +230,6 @@ export default function AssignReports() {
                   <tr>
                     <th style={{ ...s.th, ...s.thNum }}>{t('col_sno')}</th>
                     <th style={{ ...s.th }}>{t('col_report_name')}</th>
-                    <th style={{ ...s.th, textAlign:'center' }}>{t('col_generate')}</th>
                     <th style={{ ...s.th, textAlign:'center' }} title={t('masking_toggle_hint')}>{t('col_masking')}</th>
                     <th style={{ ...s.th}}>{t('col_assigned')}</th>
                   </tr>
@@ -251,25 +238,11 @@ export default function AssignReports() {
                   {reports.map((r, i) => {
                         const entry        = assignments[r.absolutePath] || {};
                         const enabled      = !!entry.isEnabled;
-                        // Print used to be a second, independent toggle — it's now driven
-                        // together with Generate (toggleGenerate), so either flag reflects
-                        // the combined switch; printFlag is read only as a safety net for
-                        // rows set up before this change, where only one may be 'Y'.
-                        const generateFlag = !!(entry.generateFlag || entry.printFlag);
                         const maskingFlag  = !!entry.maskingFlag;
                         return (
                           <tr key={r.absolutePath} style={i % 2 === 0 ? s.rowEven : s.rowOdd}>
                             <td style={{ ...s.td, ...s.tdNum }}>{i + 1}</td>
                             <td style={s.td}><IconLabel icon="report">{r.displayName}</IconLabel></td>
-                            <td style={{ ...s.td, textAlign:'center' }}>
-                              <label style={{ ...s.toggleWrap, opacity: enabled ? 1 : 0.5, cursor: enabled ? 'pointer' : 'not-allowed' }}>
-                                <input type="checkbox" style={{ display:'none' }} checked={generateFlag} disabled={!enabled}
-                                  onChange={e => toggleGenerate(r, e.target.checked)} />
-                                <span style={{ ...s.toggleTrack, background: generateFlag ? 'var(--brand)' : 'var(--border-strong)' }}>
-                                  <span style={{ ...s.toggleThumb, left: generateFlag ? '20px' : '2px' }} />
-                                </span>
-                              </label>
-                            </td>
                             <td style={{ ...s.td, textAlign:'center' }}>
                               <label style={{ ...s.toggleWrap, opacity: enabled ? 1 : 0.5, cursor: enabled ? 'pointer' : 'not-allowed' }}
                                 title={t('masking_toggle_hint')}>

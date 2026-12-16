@@ -18,7 +18,7 @@ router.get('/clients',                           ctrl.getClients);
 router.post('/clients',                          validate(schemas.createClient),         ctrl.createClient);
 router.put('/clients/:id',                       validate(schemas.updateClient),         ctrl.updateClient);
 router.delete('/clients/:id',                    validate(schemas.idParams),             ctrl.deleteClient);
-router.get('/clients/:id/restrictions',          validate(schemas.idParams),             ctrl.getClientRestrictions);
+router.get('/clients/:id/user-roles',            validate(schemas.idParams),             ctrl.getUserRoles);
 router.get('/assignments/:clientId',             validate(schemas.clientIdParams),       ctrl.getAssignments);
 router.get('/history/:clientId',                 validate(schemas.clientIdParams),       ctrl.getClientHistory);
 // Debug traces stored with audit-log entries (see clientController.runReport).
@@ -30,7 +30,7 @@ router.put('/assignments/:clientId/disable-all', validate(schemas.clientIdParams
 
 // Data masking rules (admin Masking page)
 router.get('/masking-rules',                       ctrl.getMaskingRules);
-router.get('/masking-rules/columns',               validate(schemas.maskingColumns),      ctrl.getMaskingColumns);
+router.get('/masking-rules/business-names',        ctrl.getMaskingBusinessNames);
 router.post('/masking-rules',                      validate(schemas.createMaskingRule),   ctrl.createMaskingRule);
 router.put('/masking-rules/:id',                   validate(schemas.updateMaskingRule),   ctrl.updateMaskingRule);
 router.delete('/masking-rules/:id',                validate(schemas.maskingRuleIdParams), ctrl.deleteMaskingRule);

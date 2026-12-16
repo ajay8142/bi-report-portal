@@ -12,6 +12,7 @@ const GLYPHS = {
   assign:      '🔗',
   back:        '←',
   block:       '🚫',
+  branch:      '🏦',
   bug:         '🐞',
   chart:       '📊',
   check:       '✓',

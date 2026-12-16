@@ -283,7 +283,10 @@ export default function GenerateReport() {
     setParams([]);
     setParamValues({});
     setMissing([]);
-    setAction(report.generateFlag ? 'preview' : report.printFlag ? 'download' : '');
+    // Generate is always available for any assigned, enabled report — not
+    // gated behind REPORT_ASSIGNMENTS.GENERATE_FLAG — so it's always the
+    // default action; Print stays opt-in via PRINT_FLAG.
+    setAction('preview');
     setLoading(true);
     try {
       const res = await api.get('/client/reports/parameters', { params: { path: report.absolutePath } });
@@ -548,7 +551,7 @@ export default function GenerateReport() {
                     reports always generate in that language; see clientController.runReport. */}
                 <div style={s.staticValue}>{t(`lang_name_${language}`)}</div>
               </div>
-              {format !== 'pdf' && (activeReport.printFlag || activeReport.generateFlag) && (
+              {format !== 'pdf' && activeReport.printFlag && (
                 <div style={s.outputField}>
                   <label style={s.label}>{t('action_label')}</label>
                   <select
@@ -556,30 +559,26 @@ export default function GenerateReport() {
                     onChange={e => setAction(e.target.value)}
                     style={s.select}
                   >
-                    {activeReport.printFlag && <option value="download">🖨 {t('word_print')}</option>}
-                    {activeReport.generateFlag && <option value="preview">👁 {t('word_generate')}</option>}
+                    <option value="preview">👁 {t('word_generate')}</option>
+                    <option value="download">🖨 {t('word_print')}</option>
                   </select>
                 </div>
               )}
             </div>
             <div style={s.runWrap}>
-              {activeReport.printFlag || activeReport.generateFlag ? (
-                <button
-                  style={{ ...s.runBtn, opacity: running ? 0.7 : 1, cursor: running ? 'not-allowed' : 'pointer' }}
-                  onClick={() => runReport(format === 'pdf' ? 'preview' : action)}
-                  disabled={running}
-                >
-                  {running
-                    ? t('running')
-                    : format === 'pdf'
-                      ? <><Icon name="view" /> {t('word_generate')}</>
-                      : action === 'download'
-                        ? <><Icon name="print" /> {t('word_print')}</>
-                        : <><Icon name="view" /> {t('word_generate')}</>}
-                </button>
-              ) : (
-                <EmptyState bare icon="block" tone="neutral" title={t('msg_no_actions_available')} />
-              )}
+              {/* Generate is always available for any assigned, enabled report —
+                  not gated behind GENERATE_FLAG. */}
+              <button
+                style={{ ...s.runBtn, opacity: running ? 0.7 : 1, cursor: running ? 'not-allowed' : 'pointer' }}
+                onClick={() => runReport(format === 'pdf' ? 'preview' : action)}
+                disabled={running}
+              >
+                {running
+                  ? t('running')
+                  : format !== 'pdf' && action === 'download'
+                    ? <><Icon name="print" /> {t('word_print')}</>
+                    : <><Icon name="view" /> {t('word_generate')}</>}
+              </button>
             </div>
           </div>
         </>

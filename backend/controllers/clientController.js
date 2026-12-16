@@ -4,6 +4,7 @@ const reportEngine = require('../config/reportEngine');
 const bipDataModelService = require('../services/bipDataModelService');
 const reportingToolService = require('../services/reportingToolService');
 const restrictionEngine = require('../services/restrictionEngine');
+const restrictionValues = require('../services/restrictionValues');
 const maskingEngine = require('../services/maskingEngine');
 const trace = require('../services/traceService');
 const { RETENTION_DAYS, WITHIN_RETENTION } = require('../services/logRetention');
@@ -190,7 +191,10 @@ const CORE_BANKING_FILTERS = [
   // (GenerateReport.jsx only renders a menu when lovLabels is non-empty).
   // Row-level class restriction is still enforced in SQL at run time by
   // restrictionEngine (ACCOUNT_CLASS dimension), independent of this filter.
-  { test: label => label.includes('ACCOUNT') && label.includes('CLASS') && !label.includes('TYPE'), fn: 'PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES' },
+  // GET_ALLOWED_ACCOUNT_CLASSES now also takes the user's current branch
+  // (P_CURR_BRANCH) — needsBranch resolves and binds it, same as needsModule
+  // does for PM_MODULE above.
+  { test: label => label.includes('ACCOUNT') && label.includes('CLASS') && !label.includes('TYPE'), fn: 'PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES', needsBranch: true },
   // No GL entry: the GL restriction was removed (PKG_USER_REPORT_RESTRICTION has no
   // GET_ALLOWED_GLS any more), so a GL CODE parameter is not narrowed at all.
 ];
@@ -206,6 +210,13 @@ async function applyCoreBankingFilter(userId, params) {
     const moduleParam = params.find(p => (p.name || '').toUpperCase() === 'PM_MODULE');
     const moduleValue = moduleParam?.values?.[0] ?? moduleParam?.defaultValue ?? null;
 
+    // Resolved lazily — only the Account Class filter (needsBranch) needs it.
+    let currBranch;
+    const resolveBranch = async () => {
+      if (currBranch === undefined) currBranch = await resolveCurrentBranch(userId, userName);
+      return currBranch;
+    };
+
     const allowedCache = {};
     const result = [];
 
@@ -214,10 +225,17 @@ async function applyCoreBankingFilter(userId, params) {
       const matcher = CORE_BANKING_FILTERS.find(m => m.test(label));
       if (!matcher) { result.push(param); continue; }
 
-      const cacheKey = (matcher.fn || matcher.table) + (matcher.needsModule ? `:${moduleValue || ''}` : '');
+      const branchForFilter = matcher.needsBranch ? await resolveBranch() : null;
+      const cacheKey = (matcher.fn || matcher.table)
+        + (matcher.needsModule ? `:${moduleValue || ''}` : '')
+        + (matcher.needsBranch ? `:${branchForFilter || ''}` : '');
       if (!allowedCache[cacheKey]) {
         const bindParams = { userName };
         let fnArgs = ':userName';
+        if (matcher.needsBranch) {
+          bindParams.currBranch = branchForFilter;
+          fnArgs += ', :currBranch';
+        }
         if (matcher.needsModule) {
           bindParams.pmModule = moduleValue;
           fnArgs += ', :pmModule';
@@ -477,6 +495,10 @@ async function runReportImpl(req, res) {
     if (!userName || !String(userName).trim()) {
       throw new Error(`User ${userId} has no FLEXCUBE user name (USERS.USER_NAME) — refusing to run ${reportPath} without restrictions.`);
     }
+    // The Account Class dimension's restriction function now requires the
+    // user's current branch (P_CURR_BRANCH) — resolved here so it's available
+    // to restrictionEngine.getRestrictedDatasets on both engine paths below.
+    const currBranch = await resolveCurrentBranch(userId, userName);
 
     // 2. Resolve the actual .xdo report object for the Oracle SOAP Service
     const oraclePath = await resolveOraclePath(bip, reportPath, userName);
@@ -584,7 +606,7 @@ async function runReportImpl(req, res) {
       const { sqlBinds } = await prepareSqlBinds({
         bip, oraclePath, finalParams, submitted: params, userName, narrowDefs: narrowToAllowed, receivedAtMs,
       });
-      const rowsByDataset = await restrictionEngine.getRestrictedDatasets(datasets, sqlBinds, userName, { masking });
+      const rowsByDataset = await restrictionEngine.getRestrictedDatasets(datasets, sqlBinds, userName, { masking, currBranch });
       const datasetRows = datasets.map(ds => ({ name: ds.name, rows: rowsByDataset[ds.name] || [], groupNode: ds.groupNode }));
       const reportRawData = bipDataModelService.buildDataDsXml(datasetRows);
       trace.step('restriction', 'Rebuilt the restricted rows as BI Publisher dataset XML (reportRawData)', () => ({
@@ -638,7 +660,7 @@ async function runReportImpl(req, res) {
       }
       const sqlQueries = (rawDef.queries || []).filter((q) => q.sql && q.sql.trim());
       const rowsByQuery = await restrictionEngine.getRestrictedDatasets(
-        sqlQueries.map((q) => ({ name: q.id, sql: q.sql })), sqlBinds, userName, { masking }
+        sqlQueries.map((q) => ({ name: q.id, sql: q.sql })), sqlBinds, userName, { masking, currBranch }
       );
       const datasets = sqlQueries.map((q) => ({ name: q.id, rows: rowsByQuery[q.id] || [] }));
       result = await reportingToolService.renderReport({
@@ -787,5 +809,143 @@ exports.getHistory = async (req, res) => {
   } catch (error) {
     console.error("🚨 History Fetch Error:", error);
     res.status(500).json({ success: false, message: 'Failed to fetch history' });
+  }
+};
+
+// --- Branch selection ---
+// A client works "as" one FLEXCUBE branch at a time, defaulting to their
+// SMTB_USER.HOME_BRANCH until they explicitly switch (persisted in
+// USERS.CURRENT_BRANCH — never cached in the JWT, which is never re-issued
+// mid-session, so every read below goes straight to the database, the same
+// way USERS.REPORT_LANGUAGE is never trusted from the token either).
+const ALLOWED_BRANCHES_SQL = `
+  SELECT DISTINCT UR.BRANCH_CODE
+  FROM   SMTB_USER_ROLE UR
+  JOIN   SMTB_USER U
+         ON U.USER_ID = UR.USER_ID
+  WHERE  UR.USER_ID = :userName
+  AND (
+        ( U.BRANCHES_ALLOWED = 'A'
+          AND EXISTS (SELECT 1
+                      FROM   SMTB_USER_BRANCHES UB
+                      WHERE  UB.USER_ID = UR.USER_ID
+                      AND    UB.BRANCH  = UR.BRANCH_CODE) )
+     OR
+        ( U.BRANCHES_ALLOWED = 'D'
+          AND NOT EXISTS (SELECT 1
+                          FROM   SMTB_USER_BRANCHES UB
+                          WHERE  UB.USER_ID = UR.USER_ID
+                          AND    UB.BRANCH  = UR.BRANCH_CODE) )
+      )`;
+
+async function getAllowedBranches(userName) {
+  const r = await db.execute(ALLOWED_BRANCHES_SQL, { userName });
+  return [...new Set(r.rows.map(row => row.BRANCH_CODE).filter(Boolean))].sort();
+}
+
+async function getHomeBranch(userName) {
+  const r = await db.execute(`SELECT HOME_BRANCH FROM SMTB_USER WHERE USER_ID = :userName`, { userName });
+  return r.rows[0]?.HOME_BRANCH || null;
+}
+
+// The branch PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES's new
+// P_CURR_BRANCH parameter needs — USERS.CURRENT_BRANCH if the user has
+// switched branches this session, else their SMTB_USER.HOME_BRANCH. Same
+// fallback as exports.getBranchInfo, reused by every call site that now has
+// to pass a current branch to that function (applyCoreBankingFilter,
+// runReportImpl, exports.getRestrictions).
+async function resolveCurrentBranch(userId, userName) {
+  const [homeBranch, userRow] = await Promise.all([
+    getHomeBranch(userName),
+    db.execute(`SELECT CURRENT_BRANCH FROM USERS WHERE USER_ID = :userId`, { userId }),
+  ]);
+  return userRow.rows[0]?.CURRENT_BRANCH || homeBranch;
+}
+
+async function getRolesForBranch(userName, branch) {
+  const r = await db.execute(
+    `SELECT DISTINCT ROLE_ID FROM SMTB_USER_ROLE WHERE USER_ID = :userName AND BRANCH_CODE = :branch`,
+    { userName, branch }
+  );
+  return [...new Set(r.rows.map(row => row.ROLE_ID).filter(Boolean))].sort();
+}
+
+exports.getBranchInfo = async (req, res) => {
+  const userId = req.user.userId;
+  try {
+    const userName = await getFlexcubeUserId(userId);
+    if (!userName)
+      return res.status(400).json({ success: false, message: 'No FLEXCUBE user mapped to this account' });
+
+    const [homeBranch, branches, userRow] = await Promise.all([
+      getHomeBranch(userName),
+      getAllowedBranches(userName),
+      db.execute(`SELECT CURRENT_BRANCH FROM USERS WHERE USER_ID = :userId`, { userId }),
+    ]);
+    const currentBranch = userRow.rows[0]?.CURRENT_BRANCH || homeBranch;
+    const roles = currentBranch ? await getRolesForBranch(userName, currentBranch) : [];
+    res.json({ success: true, data: { homeBranch, currentBranch, branches, roles } });
+  } catch (err) {
+    console.error('🚨 Branch Info Error:', err.message);
+    res.status(500).json({ success: false, message: 'Failed to load branch information' });
+  }
+};
+
+exports.switchBranch = async (req, res) => {
+  const userId = req.user.userId;
+  const { branch } = req.body;
+  try {
+    const userName = await getFlexcubeUserId(userId);
+    if (!userName)
+      return res.status(400).json({ success: false, message: 'No FLEXCUBE user mapped to this account' });
+
+    // Re-validated server-side — never trust that the browser only ever offered
+    // branches from its own last-fetched list.
+    const allowed = await getAllowedBranches(userName);
+    if (!allowed.includes(branch))
+      return res.status(403).json({ success: false, message: 'You are not allowed to switch to this branch' });
+
+    await db.execute(`UPDATE USERS SET CURRENT_BRANCH = :branch WHERE USER_ID = :userId`, { branch, userId });
+    const roles = await getRolesForBranch(userName, branch);
+    res.json({ success: true, data: { currentBranch: branch, roles } });
+  } catch (err) {
+    console.error('🚨 Branch Switch Error:', err.message);
+    res.status(500).json({ success: false, message: 'Failed to switch branch' });
+  }
+};
+
+// The restriction dimensions (Branch Code / Account Class / Product Code)
+// for the logged-in client's own FLEXCUBE login — shown on the client's own
+// Home page only. Account Class now requires the user's *current* branch
+// (P_CURR_BRANCH), which only exists for a logged-in client's own active
+// session, so this can no longer be shown from the admin side for an
+// arbitrary user (the old admin "Restrictions" panel / getClientRestrictions
+// was removed for exactly that reason).
+exports.getRestrictions = async (req, res) => {
+  const userId = req.user.userId;
+  try {
+    const userName = await getFlexcubeUserId(userId);
+    if (!userName)
+      return res.status(400).json({ success: false, message: 'No FLEXCUBE user mapped to this account' });
+
+    const currBranch = await resolveCurrentBranch(userId, userName);
+    const dims = await reportingToolService.getRestrictionConfig();
+    let resolved;
+    try {
+      resolved = await restrictionValues.resolveRestrictions(userName, currBranch);
+    } catch (err) {
+      return res.status(502).json({ success: false, message: `Could not look up your restrictions: ${err.message}` });
+    }
+    const SHOWN = [['BRANCH', 'Branch Code'], ['ACCOUNT CLASS', 'Account Class'], ['PRODUCT CODE', 'Product Code']];
+    const dimensions = SHOWN.map(([key, label]) => {
+      const d = (dims || []).find((x) => (x.name || '').trim().toUpperCase() === key);
+      if (!d) return null;
+      const r = resolved[d.dimension_id];
+      return { id: d.dimension_id, name: label, restricted: !!r, values: r ? [...r.values].sort() : [] };
+    }).filter(Boolean);
+    res.json({ success: true, data: { flexcubeUser: userName, dimensions } });
+  } catch (err) {
+    console.error('🚨 Restrictions Fetch Error:', err.message);
+    res.status(500).json({ success: false, message: 'Failed to load restrictions' });
   }
 };

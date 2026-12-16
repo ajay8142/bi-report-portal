@@ -12,10 +12,13 @@ const reportLanguage = Joi.string().trim().uppercase().valid(...REPORT_LANGUAGES
 // Data masking (maskingEngine.js / admin Masking page). Must match
 // maskingEngine.MASK_TYPES and the MASKING_RULES table (config/db.js).
 const MASK_TYPES = ['SHOW_LAST', 'SHOW_FIRST', 'SHOW_FIRST_LAST', 'MASK_ALL'];
+// The business names an admin may pick (config/maskingDimensions.seed.json —
+// see maskingEngine.js's dictionary), not a raw column name.
+const MASKING_BUSINESS_NAMES = require('../config/maskingDimensions.seed.json').map((d) => d.name);
 const visibleChars = Joi.number().integer().min(1).max(50);
 const maskingRuleBody = Joi.object({
-  columnName: Joi.string().trim().uppercase().max(128).pattern(/^[A-Z][A-Z0-9_$#]*$/).required()
-    .messages({ 'string.pattern.base': 'Column name: a plain column name (letters, digits, _ $ #), e.g. CUST_NO' }),
+  businessName: Joi.string().trim().valid(...MASKING_BUSINESS_NAMES).required()
+    .messages({ 'any.only': 'Choose one of the listed business names' }),
   maskType: Joi.string().trim().uppercase().valid(...MASK_TYPES).required(),
   showFirst: Joi.when('maskType', { is: Joi.valid('SHOW_FIRST', 'SHOW_FIRST_LAST'), then: visibleChars.required(), otherwise: Joi.any().strip() }),
   showLast: Joi.when('maskType', { is: Joi.valid('SHOW_LAST', 'SHOW_FIRST_LAST'), then: visibleChars.required(), otherwise: Joi.any().strip() }),
@@ -119,13 +122,6 @@ module.exports = {
 
   maskingRuleIdParams: {
     params: Joi.object({ id: maskingRuleId }),
-  },
-
-  // ?q= -- part of a column name, for the Masking page's column picker.
-  maskingColumns: {
-    query: Joi.object({
-      q: Joi.string().trim().uppercase().max(60).pattern(/^[A-Z0-9_$#]*$/).allow('').default(''),
-    }),
   },
 
   accessMutation: {

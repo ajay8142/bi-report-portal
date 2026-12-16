@@ -47,6 +47,16 @@
   "card_total_clients": "Utilisateurs au total",
   "toast_dashboard_failed": "Échec du chargement du tableau de bord",
 
+  "heading_home": "Accueil",
+  "home_branch_label": "Agence",
+  "home_select_branch": "Sélectionner une agence",
+  "home_current_branch": "Agence actuelle",
+  "home_home_branch": "Agence d'origine",
+  "home_roles_title": "Rôles attribués",
+  "btn_ok": "OK",
+  "toast_branch_switched": "Votre agence actuelle est maintenant {{branch}}",
+  "toast_branch_switch_failed": "Impossible de changer d'agence",
+
   "heading_user_management": "Gestion des utilisateurs",
   "add_user": "Ajouter un utilisateur",
   "form_title_edit_client": "Modifier l'utilisateur",

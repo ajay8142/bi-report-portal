@@ -1,0 +1,94 @@
+[
+  {
+    "name": "Account Number",
+    "column_names": [
+      "ACC_NO", "ACCOUNT_NO", "ACCOUNT_NUMBER", "AC_NO", "ACC_NUM", "ACCT_NO", "ACCT_NUMBER",
+      "CASA_AC_NO", "CUST_AC_NO", "AC_NUMBER", "ACNO", "ACCOUNTNO", "SAVINGS_AC_NO", "LOAN_AC_NO",
+      "DEPOSIT_AC_NO", "AC_ID", "ACCOUNT_ID", "ACC_ID", "IBAN", "IBAN_NO", "ACCOUNT_REF_NO",
+      "AC_REF_NO", "PRIMARY_AC_NO", "LINKED_AC_NO", "FROM_AC_NO", "TO_AC_NO", "DEBIT_AC_NO",
+      "CREDIT_AC_NO", "SOL_AC_NO"
+    ]
+  },
+  {
+    "name": "Customer Id",
+    "column_names": [
+      "CUST_ID", "CUSTOMER_ID", "CUST_NO", "CUSTOMER_NO", "CIF_ID", "CIF_NO", "CUST_NUM",
+      "CUSTOMER_NUMBER", "CUST_CODE", "CUSTOMER_CODE", "CUST_REF_NO", "CUSTOMER_REF", "PARTY_ID",
+      "PARTY_NO", "CIF", "CUSTID", "CUSTOMERID", "CUST_KEY", "CUSTOMER_KEY", "UCIC", "UCIC_NO",
+      "CUST_IDENTIFIER", "CUST_UNIQUE_ID", "CUSTOMER_UID", "CUST_SEQ_NO", "PRIMARY_CUST_ID",
+      "LINKED_CUST_ID", "CUSTOMER_ID_NO"
+    ]
+  },
+  {
+    "name": "Email Address",
+    "column_names": [
+      "EMAIL", "EMAIL_ID", "EMAIL_ADDR", "EMAIL_ADDRESS", "CUST_EMAIL", "CUSTOMER_EMAIL", "E_MAIL",
+      "E_MAIL_ID", "EMAILID", "MAIL_ID", "MAIL_ADDRESS", "CONTACT_EMAIL", "PRIMARY_EMAIL",
+      "SECONDARY_EMAIL", "OFFICE_EMAIL", "PERSONAL_EMAIL", "EMAIL_ADD", "EMAIL1", "EMAIL2",
+      "REGISTERED_EMAIL", "USER_EMAIL", "NOTIFICATION_EMAIL", "ALERT_EMAIL",
+      "CORRESPONDENCE_EMAIL", "CUST_EMAIL_ID"
+    ]
+  },
+  {
+    "name": "Mobile Number",
+    "column_names": [
+      "MOBILE_NO", "MOBILE_NUMBER", "MOBILE", "CELL_NO", "CELL_NUMBER", "CELLPHONE", "MOB_NO",
+      "MOB_NUMBER", "PHONE_NO", "PHONE_NUMBER", "CONTACT_NO", "CONTACT_NUMBER", "CUST_MOBILE",
+      "CUSTOMER_MOBILE", "PRIMARY_MOBILE", "SECONDARY_MOBILE", "REGISTERED_MOBILE", "MOBILE_NO1",
+      "MOBILE_NO2", "ALT_MOBILE_NO", "MOBILE_PHONE", "TELEPHONE_NO", "TEL_NO", "LANDLINE_NO",
+      "STD_CODE", "ISD_CODE", "MOBILE_ISD_CODE"
+    ]
+  },
+  {
+    "name": "Address",
+    "column_names": [
+      "ADDRESS", "ADDR", "ADDRESS1", "ADDRESS2", "ADDRESS3", "ADDRESS_LINE1", "ADDRESS_LINE2",
+      "ADDRESS_LINE3", "CUST_ADDRESS", "CUSTOMER_ADDRESS", "MAILING_ADDRESS",
+      "COMMUNICATION_ADDRESS", "RESIDENTIAL_ADDRESS", "PERMANENT_ADDRESS",
+      "CORRESPONDENCE_ADDRESS", "REGISTERED_ADDRESS", "OFFICE_ADDRESS", "HOME_ADDRESS",
+      "ADDR_LINE1", "ADDR_LINE2", "ADDR1", "ADDR2", "ADDR3", "FULL_ADDRESS", "STREET_ADDRESS"
+    ]
+  },
+  {
+    "name": "Pincode",
+    "column_names": [
+      "PINCODE", "PIN_CODE", "ZIP_CODE", "ZIPCODE", "POSTAL_CODE", "POST_CODE", "PIN", "ZIP",
+      "CUST_PINCODE", "ADDRESS_PINCODE", "AREA_PINCODE", "LOCATION_PINCODE", "PIN_NO", "POSTCODE",
+      "CUSTOMER_PINCODE", "PINCODE1", "PINCODE2", "DELIVERY_PINCODE", "BILLING_PINCODE",
+      "ZIP_POSTAL_CODE"
+    ]
+  },
+  {
+    "name": "PAN Number",
+    "column_names": [
+      "PAN_NO", "PAN_NUMBER", "PAN", "PAN_CARD_NO", "PAN_ID", "CUST_PAN", "CUSTOMER_PAN",
+      "PANCARD", "PAN_CARD", "PAN_NUM", "PAN_CARD_NUMBER", "TAX_PAN", "PAN_REF_NO", "CUST_PAN_NO",
+      "CUSTOMER_PAN_NO"
+    ]
+  },
+  {
+    "name": "Aadhar Number",
+    "column_names": [
+      "AADHAR_NO", "AADHAAR_NO", "AADHAR_NUMBER", "AADHAAR_NUMBER", "UID_NO", "UIDAI_NO", "AADHAR",
+      "AADHAAR", "AADHAR_CARD_NO", "AADHAAR_CARD_NO", "NATIONAL_ID", "NATIONAL_ID_NO",
+      "UNIQUE_ID_NO", "CUST_AADHAR_NO"
+    ]
+  },
+  {
+    "name": "Date of Birth",
+    "column_names": [
+      "DOB", "DATE_OF_BIRTH", "BIRTH_DATE", "CUST_DOB", "CUSTOMER_DOB", "BIRTHDATE", "D_O_B",
+      "DOB_DATE", "DT_OF_BIRTH", "BIRTH_DT", "CUST_BIRTH_DATE", "CUSTOMER_BIRTH_DATE", "DOB1",
+      "PARTY_DOB"
+    ]
+  },
+  {
+    "name": "Card Number",
+    "column_names": [
+      "CARD_NO", "CARD_NUMBER", "DEBIT_CARD_NO", "CREDIT_CARD_NO", "CARD_NUM", "CARDNO",
+      "ATM_CARD_NO", "CARD_ACCOUNT_NO", "CARD_ID", "CARD_REF_NO", "PRIMARY_CARD_NO",
+      "LINKED_CARD_NO", "CARD_NO1", "CARD_NO2", "VIRTUAL_CARD_NO", "PREPAID_CARD_NO",
+      "CUST_CARD_NO", "CUSTOMER_CARD_NO", "MASKED_CARD_NO", "CARD_TRACK_NO"
+    ]
+  }
+]
