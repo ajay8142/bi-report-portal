@@ -225,7 +225,7 @@ export default function AssignReports() {
                     <th style={{ ...s.th, ...s.thNum }}>{t('col_sno')}</th>
                     <th style={{ ...s.th }}>{t('col_report_name')}</th>
                     <th style={{ ...s.th, textAlign:'center' }} title={t('masking_toggle_hint')}>{t('col_masking')}</th>
-                    <th style={{ ...s.th}}>{t('col_assigned')}</th>
+                    <th style={{ ...s.th, textAlign:'center' }}>{t('col_assigned')}</th>
                   </tr>
                 </thead>
                 <tbody>

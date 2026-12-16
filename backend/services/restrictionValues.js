@@ -58,8 +58,21 @@ async function resolveRestrictions(flexcubeUserId, currBranch = null) {
       const fn = cfg.function;
       if (!fn) throw new Error(`Dimension '${dim.name}' has mode='function' but no function configured.`);
 
+      // No resolvable current/home branch (e.g. a user with no SMTB_USER row at
+      // all — seen with Profinch Report Studio / ReportingTool test accounts
+      // that were never FLEXCUBE-provisioned) means this function simply can't
+      // be called for them, the same situation requires_presence_in handles
+      // above: skip this one dimension as unrestricted for them, rather than
+      // failing every report they run regardless of whether it even uses
+      // Account Class.
       if (cfg.needs_current_branch && !currBranch) {
-        throw new Error(`Dimension '${dim.name}' requires the user's current branch (P_CURR_BRANCH) but none was resolved — refusing to resolve it unrestricted.`);
+        notes.push({
+          dimension: dim.name,
+          at: new Date(dimStartedMs).toISOString(),
+          durationMs: Date.now() - dimStartedMs,
+          outcome: `Skipped — the user has no resolvable current/home branch, which ${fn} requires, so this dimension is unrestricted for them`,
+        });
+        continue;
       }
 
       let modulesLiteral = null;
