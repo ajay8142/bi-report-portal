@@ -348,21 +348,16 @@ exports.getReports = async (req, res) => {
   if (!path) return res.status(400).json({ success: false, message: 'path is required' });
 
   const dbResult = await db.execute(
-    `SELECT REPORT_PATH, PRINT_FLAG, GENERATE_FLAG FROM REPORT_ASSIGNMENTS
+    `SELECT REPORT_PATH FROM REPORT_ASSIGNMENTS
      WHERE USER_ID = :userId AND MODULE_PATH = :modulePath AND IS_ENABLED = 1`,
     { userId, modulePath: path }
   );
-  const assignedMap = new Map(dbResult.rows.map(r => [
-    r.REPORT_PATH,
-    { printFlag: r.PRINT_FLAG === 'Y', generateFlag: r.GENERATE_FLAG === 'Y' },
-  ]));
-  if (!assignedMap.size) return res.json({ success: true, data: [] });
+  const assignedPaths = new Set(dbResult.rows.map(r => r.REPORT_PATH));
+  if (!assignedPaths.size) return res.json({ success: true, data: [] });
   const bip = await getBipForUser(userId);
   const flexcubeUserId = await getFlexcubeUserId(userId);
   const allReports = await bip.getReportsByModule(path, flexcubeUserId);
-  const data = allReports
-    .filter(r => assignedMap.has(r.absolutePath))
-    .map(r => ({ ...r, ...assignedMap.get(r.absolutePath) }));
+  const data = allReports.filter(r => assignedPaths.has(r.absolutePath));
   res.json({ success: true, data });
 };
 

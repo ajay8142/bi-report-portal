@@ -106,7 +106,7 @@ module.exports = {
   setAssignmentFlag: {
     body: Joi.object({
       ...assignmentFields,
-      flag: Joi.string().valid('PRINT', 'GENERATE', 'MASKING').required(),
+      flag: Joi.string().valid('MASKING').required(),
       value: Joi.boolean().required(),
     }),
   },

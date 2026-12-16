@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import api from '../../api/axiosInstance';
 import toast from 'react-hot-toast';
 import { useLanguage } from '../../context/LanguageContext';
+import { useBranch } from '../../context/BranchContext';
 import {
   TextField,
   MenuItem,
@@ -245,6 +246,7 @@ const hasValue = (v) => (Array.isArray(v)
 
 export default function GenerateReport() {
   const { t, language } = useLanguage();
+  const { currentBranch, loaded: branchLoaded } = useBranch() || {};
   const [modules,      setModules]      = useState([]);
   const [activeModule, setActiveModule] = useState(null);
   const [reports,      setReports]      = useState([]);
@@ -252,10 +254,9 @@ export default function GenerateReport() {
   const [params,       setParams]       = useState([]);
   const [paramValues,  setParamValues]  = useState({});
   const [format,       setFormat]       = useState('pdf');
-  const [action,       setAction]       = useState('');
   const [loading,      setLoading]      = useState(true);
   const [running,      setRunning]      = useState(false);
-  // Names of mandatory parameters the user left empty when pressing Generate/Print.
+  // Names of mandatory parameters the user left empty when pressing Generate.
   const [missing,      setMissing]      = useState([]);
 
   useEffect(() => {
@@ -283,10 +284,6 @@ export default function GenerateReport() {
     setParams([]);
     setParamValues({});
     setMissing([]);
-    // Generate is always available for any assigned, enabled report — not
-    // gated behind REPORT_ASSIGNMENTS.GENERATE_FLAG — so it's always the
-    // default action; Print stays opt-in via PRINT_FLAG.
-    setAction('preview');
     setLoading(true);
     try {
       const res = await api.get('/client/reports/parameters', { params: { path: report.absolutePath } });
@@ -311,6 +308,32 @@ export default function GenerateReport() {
     } catch { toast.error(t('toast_load_parameters_failed')); }
     finally  { setLoading(false); }
   };
+
+  // Account Class's allowed-values package call now depends on the user's
+  // current branch (PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES,
+  // P_CURR_BRANCH — see clientController.applyCoreBankingFilter), so a branch
+  // switch while a report's parameters are already on screen must re-fetch
+  // them, or the Account Class dropdown would keep showing the previous
+  // branch's allowed values. Skips the initial branch resolution on mount
+  // (null -> the real value isn't a user-driven switch) and only reacts to
+  // an actual change afterwards.
+  const branchInitRef = useRef(false);
+  const prevBranchRef = useRef(null);
+  useEffect(() => {
+    if (!branchLoaded) return;
+    if (!branchInitRef.current) {
+      branchInitRef.current = true;
+      prevBranchRef.current = currentBranch;
+      return;
+    }
+    if (prevBranchRef.current !== currentBranch) {
+      prevBranchRef.current = currentBranch;
+      // Deferred to a timer so this effect never calls setState (loadParams'
+      // first lines do) synchronously on its own render pass.
+      if (activeReport) setTimeout(() => loadParams(activeReport), 0);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only react to the branch itself changing
+  }, [currentBranch, branchLoaded]);
 
   const handleParamChange = (name, val) => {
     setParamValues(prev => ({ ...prev, [name]: val }));
@@ -367,11 +390,11 @@ export default function GenerateReport() {
       const url      = URL.createObjectURL(blob);
       const filename = activeReport.displayName + '.' + format;
 
-      if (action === 'preview' && format === 'pdf') {
-        // Wrap the blob in a small page of our own: a full-bleed iframe (toolbar=0
-        // hides the browser's built-in PDF toolbar) plus a Download button, since
-        // Print and Generate are now one combined action for PDF and the browser's
-        // own PDF toolbar is hidden.
+      if (action === 'preview') {
+        // PDF is the only format with a preview feature — Generate always opens one
+        // for it. Wrap the blob in a small page of our own: a full-bleed iframe
+        // (toolbar=0 hides the browser's built-in PDF toolbar) plus a Download
+        // button, since the browser's own PDF toolbar is hidden.
         const win = window.open('', '_blank');
         win.document.write(`<!DOCTYPE html>
 <html>
@@ -395,9 +418,8 @@ export default function GenerateReport() {
 </body>
 </html>`);
         win.document.close();
-      } else if (action === 'preview') {
-        window.open(url, '_blank');
       } else {
+        // No preview feature for any other format — Generate downloads it directly.
         const a    = document.createElement('a');
         a.href     = url;
         a.download = filename;
@@ -551,33 +573,18 @@ export default function GenerateReport() {
                     reports always generate in that language; see clientController.runReport. */}
                 <div style={s.staticValue}>{t(`lang_name_${language}`)}</div>
               </div>
-              {format !== 'pdf' && activeReport.printFlag && (
-                <div style={s.outputField}>
-                  <label style={s.label}>{t('action_label')}</label>
-                  <select
-                    value={action}
-                    onChange={e => setAction(e.target.value)}
-                    style={s.select}
-                  >
-                    <option value="preview">👁 {t('word_generate')}</option>
-                    <option value="download">🖨 {t('word_print')}</option>
-                  </select>
-                </div>
-              )}
             </div>
             <div style={s.runWrap}>
-              {/* Generate is always available for any assigned, enabled report —
-                  not gated behind GENERATE_FLAG. */}
+              {/* Generate is always available for any assigned, enabled report — no
+                  flag gates it any more. PDF previews first (with its own Download
+                  button inside the preview tab); every other format has no preview
+                  feature, so Generate downloads it directly. */}
               <button
                 style={{ ...s.runBtn, opacity: running ? 0.7 : 1, cursor: running ? 'not-allowed' : 'pointer' }}
-                onClick={() => runReport(format === 'pdf' ? 'preview' : action)}
+                onClick={() => runReport(format === 'pdf' ? 'preview' : 'download')}
                 disabled={running}
               >
-                {running
-                  ? t('running')
-                  : format !== 'pdf' && action === 'download'
-                    ? <><Icon name="print" /> {t('word_print')}</>
-                    : <><Icon name="view" /> {t('word_generate')}</>}
+                {running ? t('running') : <><Icon name="view" /> {t('word_generate')}</>}
               </button>
             </div>
           </div>

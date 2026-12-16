@@ -232,7 +232,7 @@ exports.getUserRoles = async (req, res) => {
 
 exports.getAssignments = async (req, res) => {
   const result = await db.execute(
-    `SELECT ASSIGNMENT_ID, MODULE_NAME, MODULE_PATH, REPORT_NAME, REPORT_PATH, IS_ENABLED, PRINT_FLAG, GENERATE_FLAG, MASKING_FLAG
+    `SELECT ASSIGNMENT_ID, MODULE_NAME, MODULE_PATH, REPORT_NAME, REPORT_PATH, IS_ENABLED, MASKING_FLAG
      FROM REPORT_ASSIGNMENTS WHERE USER_ID=:clientId ORDER BY MODULE_NAME, REPORT_NAME`,
     { clientId: Number(req.params.clientId) }
   );
@@ -304,7 +304,6 @@ exports.toggleAssignment = async (req, res) => {
     await db.execute(
       `UPDATE REPORT_ASSIGNMENTS
        SET IS_ENABLED=:isEnabled, ASSIGNED_AT=SYSTIMESTAMP
-           ${isEnabled ? '' : ", PRINT_FLAG='N', GENERATE_FLAG='N'"}
        WHERE USER_ID=:clientId AND REPORT_PATH=:reportPath`,
       { isEnabled: isEnabled ? 1 : 0, clientId: Number(clientId), reportPath }
     );
@@ -319,16 +318,16 @@ exports.toggleAssignment = async (req, res) => {
   res.json({ success: true, message: `Report ${isEnabled ? 'enabled' : 'disabled'}` });
 };
 
-// PUT /admin/assignments/flag — toggle PRINT_FLAG, GENERATE_FLAG or MASKING_FLAG (stored
-// as 'Y'/'N'), upserting the assignment row (defaulted disabled) if it doesn't exist yet.
-// Disabling an assignment (toggleAssignment / disableAllAssignments) clears Print and
-// Generate but deliberately leaves MASKING_FLAG alone, so switching a report off and on
-// again can never quietly turn masking off.
-const FLAG_COLUMNS = { PRINT: 'PRINT_FLAG', GENERATE: 'GENERATE_FLAG', MASKING: 'MASKING_FLAG' };
+// PUT /admin/assignments/flag — toggle MASKING_FLAG (stored as 'Y'/'N'), upserting
+// the assignment row (defaulted disabled) if it doesn't exist yet. Print/Generate
+// are no longer gated by a flag: once a report is assigned, Generate (and, for
+// formats with no preview, the direct download it falls back to) is always
+// available — see clientController.runReportImpl / GenerateReport.jsx.
+const FLAG_COLUMNS = { MASKING: 'MASKING_FLAG' };
 exports.setAssignmentFlag = async (req, res) => {
   const { clientId, moduleName, modulePath, reportName, reportPath, flag, value } = req.body;
   if (!clientId || !reportPath || !FLAG_COLUMNS[flag])
-    return res.status(400).json({ success: false, message: 'clientId, reportPath and a valid flag (PRINT|GENERATE|MASKING) are required' });
+    return res.status(400).json({ success: false, message: 'clientId, reportPath and a valid flag (MASKING) are required' });
 
   const column   = FLAG_COLUMNS[flag];
   const flagValue = value ? 'Y' : 'N';
@@ -356,7 +355,7 @@ exports.setAssignmentFlag = async (req, res) => {
 exports.disableAllAssignments = async (req, res) => {
   await db.execute(
     `UPDATE REPORT_ASSIGNMENTS
-     SET IS_ENABLED=0, PRINT_FLAG='N', GENERATE_FLAG='N', ASSIGNED_AT=SYSTIMESTAMP
+     SET IS_ENABLED=0, ASSIGNED_AT=SYSTIMESTAMP
      WHERE USER_ID=:clientId`,
     { clientId: Number(req.params.clientId) }
   );

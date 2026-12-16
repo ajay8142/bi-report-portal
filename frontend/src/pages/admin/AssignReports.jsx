@@ -44,13 +44,11 @@ export default function AssignReports() {
         api.get(`/admin/assignments/${client.USER_ID}`),
       ]);
       setModules(modRes.data.data);
-      // Build assignment map: reportPath -> { isEnabled, printFlag, generateFlag, maskingFlag }
+      // Build assignment map: reportPath -> { isEnabled, maskingFlag }
       const map = {};
       assignRes.data.data.forEach(a => {
         map[a.REPORT_PATH] = {
           isEnabled:    a.IS_ENABLED === 1,
-          printFlag:    a.PRINT_FLAG === 'Y',
-          generateFlag: a.GENERATE_FLAG === 'Y',
           maskingFlag:  a.MASKING_FLAG === 'Y',
         };
       });
@@ -79,14 +77,10 @@ export default function AssignReports() {
         reportPath: report.absolutePath,
         isEnabled:  enabled,
       });
+      // Masking is deliberately left alone here: switching a report off and on must not unmask it.
       setAssignments(prev => ({
         ...prev,
-        [report.absolutePath]: {
-          ...prev[report.absolutePath],
-          isEnabled: enabled,
-          // Masking is deliberately kept: switching a report off and on must not unmask it.
-          ...(enabled ? {} : { printFlag: false, generateFlag: false }),
-        },
+        [report.absolutePath]: { ...prev[report.absolutePath], isEnabled: enabled },
       }));
       toast.success(enabled ? t('toast_report_enabled') : t('toast_report_disabled'));
     } catch (err) { toast.error(err.response?.data?.message || t('toast_toggle_failed')); }
@@ -114,7 +108,7 @@ export default function AssignReports() {
     if (!window.confirm(t('confirm_disable_all'))) return;
     try {
       await api.put(`/admin/assignments/${selectedClient.USER_ID}/disable-all`);
-      setAssignments(prev => Object.fromEntries(Object.entries(prev).map(([k, v]) => [k, { ...v, isEnabled: false, printFlag: false, generateFlag: false }])));
+      setAssignments(prev => Object.fromEntries(Object.entries(prev).map(([k, v]) => [k, { ...v, isEnabled: false }])));
       toast.success(t('toast_all_reports_disabled'));
     } catch { toast.error(t('toast_failed_generic')); }
   };
