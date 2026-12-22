@@ -20,11 +20,10 @@ exports.login = async (req, res) => {
   if (!user.IS_ACTIVE)
     return res.status(403).json({ success: false, message: 'Account is disabled' });
 
-  // A client's branch switch (clientController.switchBranch) only lasts for
-  // that login — every fresh login starts over at their SMTB_USER.HOME_BRANCH,
-  // never whatever branch they last switched to. Clearing CURRENT_BRANCH here
-  // makes that the case: with it NULL, getBranchInfo already falls back to the
-  // home branch.
+  // The client branch-switcher feature was removed (nothing writes
+  // CURRENT_BRANCH any more — see clientController.resolveCurrentBranch), but
+  // clear any value left over from before that removal so a user who last
+  // switched branches under the old feature doesn't keep resolving to it.
   if (user.ROLE === 'CLIENT') {
     await db.execute(`UPDATE USERS SET CURRENT_BRANCH = NULL WHERE USER_ID = :id`, { id: user.USER_ID });
   }
@@ -49,7 +48,7 @@ exports.login = async (req, res) => {
 // would get a 403 there). Same shape as clientController.getProfile.
 exports.getProfile = async (req, res) => {
   const result = await db.execute(
-    `SELECT USER_ID, NAME, EMAIL, ROLE, CREATED_AT, REPORT_LANGUAGE FROM USERS WHERE USER_ID = :id`,
+    `SELECT USER_ID, NAME, EMAIL, ROLE, CREATED_AT, REPORT_LANGUAGE, RESTRICTION_FROM FROM USERS WHERE USER_ID = :id`,
     { id: req.user.userId }
   );
   if (!result.rows.length)

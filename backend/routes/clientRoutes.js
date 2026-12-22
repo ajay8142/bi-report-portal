@@ -18,8 +18,6 @@ module.exports = (limiters = {}) => {
   // apply the (tighter) report limiter here rather than a separate download route.
   router.post('/reports/run', ...[limiters.report].filter(Boolean), validate(schemas.runReport), ctrl.runReport);
   router.get('/history',             ctrl.getHistory);
-  router.get('/branch',              ctrl.getBranchInfo);
-  router.put('/branch',              validate(schemas.switchBranch), ctrl.switchBranch);
   router.get('/restrictions',        ctrl.getRestrictions);
 
   return router;

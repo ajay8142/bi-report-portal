@@ -1,8 +1,7 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import api from '../../api/axiosInstance';
 import toast from 'react-hot-toast';
 import { useLanguage } from '../../context/LanguageContext';
-import { useBranch } from '../../context/BranchContext';
 import {
   TextField,
   MenuItem,
@@ -246,7 +245,6 @@ const hasValue = (v) => (Array.isArray(v)
 
 export default function GenerateReport() {
   const { t, language } = useLanguage();
-  const { currentBranch, loaded: branchLoaded } = useBranch() || {};
   const [modules,      setModules]      = useState([]);
   const [activeModule, setActiveModule] = useState(null);
   const [reports,      setReports]      = useState([]);
@@ -308,32 +306,6 @@ export default function GenerateReport() {
     } catch { toast.error(t('toast_load_parameters_failed')); }
     finally  { setLoading(false); }
   };
-
-  // Account Class's allowed-values package call now depends on the user's
-  // current branch (PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES,
-  // P_CURR_BRANCH — see clientController.applyCoreBankingFilter), so a branch
-  // switch while a report's parameters are already on screen must re-fetch
-  // them, or the Account Class dropdown would keep showing the previous
-  // branch's allowed values. Skips the initial branch resolution on mount
-  // (null -> the real value isn't a user-driven switch) and only reacts to
-  // an actual change afterwards.
-  const branchInitRef = useRef(false);
-  const prevBranchRef = useRef(null);
-  useEffect(() => {
-    if (!branchLoaded) return;
-    if (!branchInitRef.current) {
-      branchInitRef.current = true;
-      prevBranchRef.current = currentBranch;
-      return;
-    }
-    if (prevBranchRef.current !== currentBranch) {
-      prevBranchRef.current = currentBranch;
-      // Deferred to a timer so this effect never calls setState (loadParams'
-      // first lines do) synchronously on its own render pass.
-      if (activeReport) setTimeout(() => loadParams(activeReport), 0);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only react to the branch itself changing
-  }, [currentBranch, branchLoaded]);
 
   const handleParamChange = (name, val) => {
     setParamValues(prev => ({ ...prev, [name]: val }));

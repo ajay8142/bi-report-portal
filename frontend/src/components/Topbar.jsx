@@ -127,13 +127,13 @@ function UserMenu({ profilePath }) {
 // The navbar shared by the admin and user layouts, so both always look the same
 // in either theme. `children` renders at the right, before the user menu
 // (the admin layout puts its report-edition switch there).
-export default function Topbar({ navItems, profilePath, children }) {
+export default function Topbar({ navItems, profilePath, homePath, children }) {
   const { t } = useLanguage();
 
   return (
     <header className="topbar">
       <img src={profinchLogo} alt="Profinch" className="topbar-logo" />
-      <span className="topbar-brand">{t('app_name')}</span>
+      <NavLink to={homePath} className="topbar-brand">{t('app_name')}</NavLink>
 
       <nav className="topbar-nav">
         {navItems.map(n => (

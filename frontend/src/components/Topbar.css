@@ -24,7 +24,7 @@
   object-fit: contain;
 }
 
-/* App name, between the logo and the first nav item. */
+/* App name, between the logo and the first nav item. Doubles as the Home link. */
 .topbar-brand {
   margin-inline-end: 20px;
   color: var(--nav-active-text);
@@ -32,6 +32,8 @@
   font-weight: 700;
   letter-spacing: 0.2px;
   white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
 }
 
 .topbar-nav {

@@ -81,14 +81,12 @@ function RestrictionItem({ dim }) {
   );
 }
 
-// "Restrictions" section: every row restriction with the values this user is
-// allowed, resolved the same way a report run resolves them. Loaded when
-// opened — or right away when defaultOpen is set. `endpoint` is the user's own
-// self-service route (/client/restrictions) — there is no admin-side
-// equivalent: Account Class now requires the user's *current* branch
-// (P_CURR_BRANCH), which only exists for a logged-in client's own active
-// session, so an admin viewing another user's record has nothing to resolve
-// it against.
+// "Restrictions" section: Branch Code / Product Code values this user is
+// allowed, resolved the same way a report run resolves them (Account Class is
+// left out of this display — see backend clientController.getRestrictions).
+// Loaded when opened — or right away when defaultOpen is set. `endpoint` is
+// the user's own self-service route (/client/restrictions) — there is no
+// admin-side equivalent today.
 export default function UserRestrictions({ endpoint, defaultOpen = false }) {
   const { t } = useLanguage();
   // defaultOpen starts already "loading" via this initializer (not a setState
