@@ -611,8 +611,7 @@
     "value_source_type": "core_banking_query",
     "value_source_config": {
       "mode": "function",
-      "function": "PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES",
-      "needs_current_branch": true
+      "function": "PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES"
     }
   },
   {

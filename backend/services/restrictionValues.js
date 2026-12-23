@@ -8,10 +8,15 @@
 //
 //  Restrictions no longer depend on a role: the FLEXCUBE functions in
 //  PKG_USER_REPORT_RESTRICTION take only the user (and, for the product
-//  dimension, the module list; for Account Class, the user's current
-//  branch — P_CURR_BRANCH), so a role is neither looked up nor passed.
+//  dimension, the module list), so a role is neither looked up nor passed.
 //  (The old role-based version called each function once per role the user
 //  held and UNIONed the results.)
+//
+//  A dimension's value_source_config can still set needs_current_branch to
+//  have its function also take the user's current branch (P_CURR_BRANCH) —
+//  Account Class used this until its package function reverted to a
+//  user-id-only signature; no dimension currently sets it, but the plumbing
+//  (and the `currBranch` parameter below) stays in case a future one does.
 // ============================================================
 
 const db = require('../config/db');
@@ -20,12 +25,23 @@ const trace = require('./traceService');
 
 // `currBranch` is the caller's resolved current branch (USERS.CURRENT_BRANCH,
 // falling back to SMTB_USER.HOME_BRANCH — see clientController.resolveCurrentBranch).
-// Only dimensions whose value_source_config has needs_current_branch (Account
-// Class) use it; every other dimension ignores it.
-async function resolveRestrictions(flexcubeUserId, currBranch = null) {
+// Only used by a dimension whose value_source_config sets needs_current_branch —
+// none currently does (Account Class used to, until its package function
+// reverted to a user-id-only signature); every dimension today ignores it.
+// `only`, when given, resolves just these dimension names (case-insensitive) —
+// used by the client's own restrictions display (clientController.getRestrictions)
+// to show/call only Branch Code and Product Code, without also calling the
+// Account Class package function for a page that doesn't display it. Report
+// runs call this with no `only`, resolving (and so restricting) every
+// configured dimension as before.
+async function resolveRestrictions(flexcubeUserId, currBranch = null, { only } = {}) {
   const startedMs = Date.now(); // trace evidence: when value resolution began / how long it took
   const dimensions = await reportingToolService.getRestrictionConfig();
-  const configured = dimensions.filter((d) => d.value_source_type === 'core_banking_query');
+  let configured = dimensions.filter((d) => d.value_source_type === 'core_banking_query');
+  if (only) {
+    const wanted = new Set(only.map((n) => n.trim().toUpperCase()));
+    configured = configured.filter((d) => wanted.has((d.name || '').trim().toUpperCase()));
+  }
   if (!configured.length) return {};
 
   const notes = []; // debug trace only

@@ -125,17 +125,18 @@ function UserMenu({ profilePath }) {
 }
 
 // The navbar shared by the admin and user layouts, so both always look the same
-// in either theme. Holds only account-level controls — branding, the
-// report-edition switch or branch switcher passed in as `children`, and the
-// user menu. Page navigation (Home, Reports, Users, ...) lives in Sidebar.jsx
-// instead, not here — see that file for why the two are split.
-export default function Topbar({ profilePath, children }) {
+// in either theme. Holds only account-level controls — branding (the brand
+// text links to `homePath`), the report-edition switch or branch switcher
+// passed in as `children`, and the user menu. Page navigation (Home, Reports,
+// Users, ...) lives in Sidebar.jsx instead, not here — see that file for why
+// the two are split.
+export default function Topbar({ profilePath, homePath, children }) {
   const { t } = useLanguage();
 
   return (
     <header className="topbar">
       <img src={profinchLogo} alt="Profinch" className="topbar-logo" />
-      <span className="topbar-brand">{t('app_name')}</span>
+      <NavLink to={homePath} className="topbar-brand">{t('app_name')}</NavLink>
 
       <div className="topbar-right">
         {children}

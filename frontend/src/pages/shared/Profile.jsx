@@ -14,6 +14,13 @@ import { PanelSkeleton, Skeleton } from '../../components/ui/Skeleton';
 // logging out lives there too, so it isn't repeated here.
 const TABS = ['profile', 'preferences', 'password'];
 
+// USERS.RESTRICTION_FROM — translated label for each stored value (see
+// pages/admin/Clients.jsx, which sets this on user creation).
+const RESTRICTION_FROM_LABEL_KEYS = {
+  'Oracle Core Banking': 'restriction_from_oracle_core_banking',
+  'Profinch Report Hub': 'restriction_from_profinch_report_hub',
+};
+
 export default function Profile() {
   const { user, updateUser } = useAuth();
   const { t } = useLanguage();
@@ -174,6 +181,14 @@ export default function Profile() {
                   <span style={s.infoLabel}>{t('role')}</span>
                   <span><StatusChip tone="info">{profile.ROLE === 'CLIENT' ? 'USER' : profile.ROLE}</StatusChip></span>
                 </div>
+                {profile.ROLE === 'CLIENT' && (
+                  <div style={s.infoItem}>
+                    <span style={s.infoLabel}>{t('restriction_from')}</span>
+                    <span style={s.infoVal}>
+                      {RESTRICTION_FROM_LABEL_KEYS[profile.RESTRICTION_FROM] ? t(RESTRICTION_FROM_LABEL_KEYS[profile.RESTRICTION_FROM]) : profile.RESTRICTION_FROM}
+                    </span>
+                  </div>
+                )}
                 <div style={s.infoItem}>
                   <span style={s.infoLabel}>{t('member_since')}</span>
                   <span style={s.infoVal}>{memberSince}</span>

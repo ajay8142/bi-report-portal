@@ -6,12 +6,15 @@ import Topbar from './Topbar';
 import Sidebar from './Sidebar';
 
 const navItems = [
-  { to: '/admin/dashboard',    icon: 'dashboard', key: 'nav_dashboard'      },
-  { to: '/admin/view-reports', icon: 'folder',    key: 'nav_view_reports'   },
-  { to: '/admin/clients',      icon: 'users',     key: 'nav_users'          },
-  { to: '/admin/assign',       icon: 'assign',    key: 'nav_assign_reports' },
-  { to: '/admin/masking',      icon: 'shield',    key: 'nav_masking'        },
-  { to: '/admin/logs',         icon: 'history',   key: 'nav_report_logs'    },
+  { to: '/admin/view-reports', icon: 'folder',  key: 'nav_view_reports'   },
+  { to: '/admin/clients',      icon: 'users',   key: 'nav_users'          },
+  { to: '/admin/assign',       icon: 'assign',  key: 'nav_assign_reports' },
+  { to: '/admin/masking',      icon: 'shield',  key: 'nav_masking'        },
+  // 'User & Role Management' (UserRoleManagement.jsx, still routed at
+  // /admin/user-role-management in App.jsx) is hidden from the nav for now —
+  // its two tabs (User Maintenance / Role Maintenance) have no real content
+  // yet. Not deleted, just not linked here.
+  { to: '/admin/logs',         icon: 'history', key: 'nav_report_logs'    },
 ];
 
 // Reached rarely, unlike the task pages above — pinned to the sidebar's
@@ -55,7 +58,7 @@ function AdminLayoutContent() {
     <div style={s.shell}>
       <Sidebar items={navItems} secondaryItems={secondaryNavItems} />
       <div style={s.rightCol}>
-        <Topbar profilePath="/admin/profile">
+        <Topbar profilePath="/admin/profile" homePath="/admin/dashboard">
           <select
             className="topbar-select"
             value={engine || ''}

@@ -42,10 +42,4 @@ module.exports = {
       clientIp: Joi.string().trim().allow('').optional(),
     }),
   },
-
-  switchBranch: {
-    body: Joi.object({
-      branch: Joi.string().trim().min(1).required(),
-    }),
-  },
 };

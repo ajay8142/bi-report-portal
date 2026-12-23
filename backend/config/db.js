@@ -48,6 +48,16 @@ const REQUIRED_COLUMNS = [
   // switch away from their SMTB_USER.HOME_BRANCH for the first time; see
   // clientController.js's branch endpoints.
   { table: 'USERS', column: 'CURRENT_BRANCH', ddl: 'ALTER TABLE USERS ADD (CURRENT_BRANCH VARCHAR2(20))' },
+  // Which system this user's row-level restriction values are sourced from —
+  // set per user at creation (see adminController.createClient) and shown on
+  // their profile. Doesn't change which engine renders the report
+  // (USERS.REPORT_SERVER already does that) — only where restriction
+  // lookups go.
+  {
+    table: 'USERS', column: 'RESTRICTION_FROM',
+    ddl: `ALTER TABLE USERS ADD (RESTRICTION_FROM VARCHAR2(30) DEFAULT 'Oracle Core Banking' NOT NULL
+            CHECK (RESTRICTION_FROM IN ('Oracle Core Banking', 'Profinch Report Hub')))`,
+  },
 ];
 
 // Tables created on startup when missing (same idea as REQUIRED_COLUMNS).

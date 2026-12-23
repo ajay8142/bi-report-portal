@@ -29,7 +29,7 @@ export default function Login() {
       const res = await api.post('/auth/login', data);
       login(res.data.token, res.data.user);
       toast.success(t('toast_welcome_back'));
-      navigate(res.data.user.role === 'ADMIN' ? '/admin/dashboard' : '/client/generate');
+      navigate(res.data.user.role === 'ADMIN' ? '/admin/dashboard' : '/client/home');
     } catch (err) {
       toast.error(err.response?.data?.message || t('toast_login_failed'));
     } finally {

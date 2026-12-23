@@ -14,6 +14,11 @@ const { RETENTION_DAYS, WITHIN_RETENTION } = require('../services/logRetention')
 // request without needing this module to be re-required.
 const bip = new Proxy({}, { get: (_, prop) => reportEngine.getService()[prop] });
 
+// USERS.RESTRICTION_FROM — which system a user's row-level restriction values
+// are sourced from (chosen on the Users form). Independent of REPORT_SERVER
+// (which engine renders the report).
+const RESTRICTION_FROM_VALUES = ['Oracle Core Banking', 'Profinch Report Hub'];
+
 // ── Report Engine (BIP Enterprise / BIP Free) ─────────────────────────────────
 
 exports.getReportEngine = (req, res) => {
@@ -159,7 +164,7 @@ exports.getReports = async (req, res) => {
 // one endpoint, so filtering here is enough to scope all three.
 exports.getClients = async (req, res) => {
   const result = await db.execute(
-    `SELECT USER_ID, NAME, USER_NAME, EMAIL, IS_ACTIVE, CREATED_AT, REPORT_SERVER, REPORT_LANGUAGE, DEBUG_ENABLED
+    `SELECT USER_ID, NAME, USER_NAME, EMAIL, IS_ACTIVE, CREATED_AT, REPORT_SERVER, REPORT_LANGUAGE, DEBUG_ENABLED, RESTRICTION_FROM
      FROM USERS WHERE ROLE='CLIENT' AND REPORT_SERVER=:reportServer ORDER BY CREATED_AT DESC`,
     { reportServer: reportEngine.getServerForEngine() }
   );
@@ -167,16 +172,19 @@ exports.getClients = async (req, res) => {
 };
 
 exports.createClient = async (req, res) => {
-  const { name, user_name, email, password, report_language } = req.body;
+  const { name, user_name, email, password, report_language, restriction_from } = req.body;
   if (!name || !user_name || !email || !password)
     return res.status(400).json({ success: false, message: 'name, user_name, email and password are required' });
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
     return res.status(400).json({ success: false, message: 'Invalid email format' });
   if (!/^(?=.*[A-Z])(?=.*\d)(?=.*[!@#$%^&*]).{8,}$/.test(password))
     return res.status(400).json({ success: false, message: 'Password: min 8 chars, 1 uppercase, 1 number, 1 special char' });
+  if (restriction_from && !RESTRICTION_FROM_VALUES.includes(restriction_from))
+    return res.status(400).json({ success: false, message: `restriction_from must be one of: ${RESTRICTION_FROM_VALUES.join(', ')}` });
 
   const userName = user_name.trim().toUpperCase();
   const reportLanguage = (report_language || 'EN').toUpperCase();
+  const restrictionFrom = restriction_from || RESTRICTION_FROM_VALUES[0];
 
   // The username must be a real core-banking (FCUBS) user — everything this app
   // does for a client (branch/product access, report restriction filters) is
@@ -193,9 +201,9 @@ exports.createClient = async (req, res) => {
 
   const hash   = await bcrypt.hash(password, 12);
   const result = await db.execute(
-    `INSERT INTO USERS (NAME,USER_NAME,EMAIL,PASSWORD_HASH,ROLE,REPORT_SERVER,REPORT_LANGUAGE)
-     VALUES (:name,:userName,:email,:hash,'CLIENT',:reportServer,:reportLanguage) RETURNING USER_ID INTO :userId`,
-    { name: name.trim(), userName, email: email.toLowerCase().trim(), hash, reportLanguage,
+    `INSERT INTO USERS (NAME,USER_NAME,EMAIL,PASSWORD_HASH,ROLE,REPORT_SERVER,REPORT_LANGUAGE,RESTRICTION_FROM)
+     VALUES (:name,:userName,:email,:hash,'CLIENT',:reportServer,:reportLanguage,:restrictionFrom) RETURNING USER_ID INTO :userId`,
+    { name: name.trim(), userName, email: email.toLowerCase().trim(), hash, reportLanguage, restrictionFrom,
       reportServer: reportEngine.getServerForEngine(), userId: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER } }
   );
   res.status(201).json({ success: true, message: 'Client created', data: { userId: result.outBinds.userId[0] } });
@@ -203,9 +211,12 @@ exports.createClient = async (req, res) => {
 
 exports.updateClient = async (req, res) => {
   const { id } = req.params;
-  const { name, user_name, is_active, report_language, debug_enabled } = req.body;
+  const { name, user_name, is_active, report_language, debug_enabled, restriction_from } = req.body;
   const userName = user_name ? user_name.trim().toUpperCase() : null;
   const reportLanguage = report_language ? report_language.trim().toUpperCase() : null;
+
+  if (restriction_from && !RESTRICTION_FROM_VALUES.includes(restriction_from))
+    return res.status(400).json({ success: false, message: `restriction_from must be one of: ${RESTRICTION_FROM_VALUES.join(', ')}` });
 
   if (userName) {
     const dupUserName = await db.execute(
@@ -219,9 +230,11 @@ exports.updateClient = async (req, res) => {
   await db.execute(
     `UPDATE USERS SET NAME=NVL(:name,NAME), USER_NAME=NVL(:userName,USER_NAME), IS_ACTIVE=NVL(:isActive,IS_ACTIVE),
             REPORT_LANGUAGE=NVL(:reportLanguage,REPORT_LANGUAGE), DEBUG_ENABLED=NVL(:debugEnabled,DEBUG_ENABLED),
+            RESTRICTION_FROM=NVL(:restrictionFrom,RESTRICTION_FROM),
             UPDATED_AT=SYSTIMESTAMP
      WHERE USER_ID=:id AND ROLE='CLIENT'`,
-    { name: name || null, userName, isActive: is_active ?? null, reportLanguage, debugEnabled: debug_enabled ?? null, id: Number(id) }
+    { name: name || null, userName, isActive: is_active ?? null, reportLanguage, debugEnabled: debug_enabled ?? null,
+      restrictionFrom: restriction_from || null, id: Number(id) }
   );
   res.json({ success: true, message: 'Client updated' });
 };
@@ -232,16 +245,12 @@ exports.deleteClient = async (req, res) => {
 };
 
 // The admin-side "Restrictions" panel (GET /admin/clients/:id/restrictions)
-// was removed: PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES now
-// requires the user's *current* branch (P_CURR_BRANCH), which only exists
-// for a logged-in client's own active session (USERS.CURRENT_BRANCH /
-// SMTB_USER.HOME_BRANCH) — an admin viewing another user's record has no such
-// context to resolve. Restrictions are now shown only on the client's own
-// Home page (clientController.getRestrictions). In its place: every
-// Branch Code / Role ID combination this user holds (SMTB_USER_ROLE, filtered
-// by SMTB_USER.BRANCHES_ALLOWED the same way clientController's own
-// ALLOWED_BRANCHES_SQL is) — no current-branch concept needed, so this works
-// fine for an admin looking at any user.
+// was removed in favor of this: every Branch Code / Role ID combination this
+// user holds (SMTB_USER_ROLE, filtered by SMTB_USER.BRANCHES_ALLOWED the same
+// way clientController's own getRestrictions resolves a user's allowed
+// branches). Full restriction *values* (Branch Code, Account Class, Product
+// Code) are shown only on the client's own Home page
+// (clientController.getRestrictions) — not duplicated here.
 const USER_ROLES_SQL = `
   SELECT DISTINCT
          UR.BRANCH_CODE,

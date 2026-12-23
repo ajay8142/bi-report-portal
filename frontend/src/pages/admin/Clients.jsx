@@ -20,6 +20,12 @@ const SERVER_LABEL_KEYS = {
   'Profinch Report Server': 'edition_bip_free',
 };
 
+// USERS.RESTRICTION_FROM — translated label for each stored value.
+const RESTRICTION_FROM_LABEL_KEYS = {
+  'Oracle Core Banking':  'restriction_from_oracle_core_banking',
+  'Profinch Report Hub':  'restriction_from_profinch_report_hub',
+};
+
 // One label/value pair in a user's details panel.
 function Fact({ label, value, children }) {
   return (
@@ -43,7 +49,7 @@ export default function Clients() {
   // shows S No. and Name; everything else is revealed by clicking a name.
   const [expandedId, setExpandedId] = useState(null);
 
-  const { register, handleSubmit, reset, formState: { errors } } = useForm({ defaultValues: { report_language: 'en' } });
+  const { register, handleSubmit, reset, formState: { errors } } = useForm({ defaultValues: { report_language: 'en', restriction_from: 'Oracle Core Banking' } });
   const { register: regPwd, handleSubmit: handlePwd, reset: resetPwd, formState: { errors: pwdErrors } } = useForm();
 
   // USER_NAME is stored upper-cased in the DB — mirror that live as the admin types
@@ -60,13 +66,13 @@ export default function Clients() {
 
   useEffect(() => { if (engine) Promise.resolve().then(fetchClients); }, [engine]);
 
-  const openAddForm = () => { setShowForm(true); setEditId(null); reset({ report_language: 'en' }); showFormCard('user-form'); };
+  const openAddForm = () => { setShowForm(true); setEditId(null); reset({ report_language: 'en', restriction_from: 'Oracle Core Banking' }); showFormCard('user-form'); };
 
   const onSubmit = async (data) => {
     setLoading(true);
     try {
       if (editId) {
-        await api.put(`/admin/clients/${editId}`, { name: data.name, user_name: data.user_name, report_language: data.report_language });
+        await api.put(`/admin/clients/${editId}`, { name: data.name, user_name: data.user_name, report_language: data.report_language, restriction_from: data.restriction_from });
         toast.success(t('toast_client_updated'));
       } else {
         await api.post('/admin/clients', data);
@@ -156,6 +162,13 @@ export default function Clients() {
                   {LANGUAGES.map(l => (
                     <option key={l.code} value={l.code}>{t(`lang_name_${l.code}`)}</option>
                   ))}
+                </select>
+              </div>
+              <div style={s.field}>
+                <label style={s.label}>{t('restriction_from')} *</label>
+                <select style={s.input} {...register('restriction_from', { required: true })}>
+                  <option value="Oracle Core Banking">{t('restriction_from_oracle_core_banking')}</option>
+                  <option value="Profinch Report Hub">{t('restriction_from_profinch_report_hub')}</option>
                 </select>
               </div>
               {!editId && (
@@ -264,6 +277,7 @@ export default function Clients() {
                             <Fact label={t('col_email')} value={c.EMAIL} />
                             <Fact label={t('col_report_server')} value={SERVER_LABEL_KEYS[c.REPORT_SERVER] ? t(SERVER_LABEL_KEYS[c.REPORT_SERVER]) : c.REPORT_SERVER} />
                             <Fact label={t('col_report_language')} value={t(`lang_name_${(c.REPORT_LANGUAGE || 'en').toLowerCase()}`)} />
+                            <Fact label={t('col_restriction_from')} value={RESTRICTION_FROM_LABEL_KEYS[c.RESTRICTION_FROM] ? t(RESTRICTION_FROM_LABEL_KEYS[c.RESTRICTION_FROM]) : c.RESTRICTION_FROM} />
                             <Fact label={t('col_status')}>
                               <StatusChip tone={c.IS_ACTIVE ? 'success' : 'danger'} dot>
                                 {c.IS_ACTIVE ? t('badge_active') : t('badge_inactive')}
@@ -277,7 +291,7 @@ export default function Clients() {
                             <Fact label={t('col_created')} value={new Date(c.CREATED_AT).toLocaleDateString()} />
                           </div>
                           <div style={s.actions}>
-                            <button style={s.actionBtn} onClick={() => { setEditId(c.USER_ID); reset({ name: c.NAME, user_name: c.USER_NAME, report_language: (c.REPORT_LANGUAGE || 'EN').toLowerCase() }); setShowForm(true); showFormCard('user-form'); }}>
+                            <button style={s.actionBtn} onClick={() => { setEditId(c.USER_ID); reset({ name: c.NAME, user_name: c.USER_NAME, report_language: (c.REPORT_LANGUAGE || 'EN').toLowerCase(), restriction_from: c.RESTRICTION_FROM || 'Oracle Core Banking' }); setShowForm(true); showFormCard('user-form'); }}>
                               {t('action_edit')}
                             </button>
                             <button style={s.actionBtn} onClick={() => handleToggleActive(c)}>
