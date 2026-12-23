@@ -43,7 +43,7 @@
   "validation_password_min6": "Min. 6 caractères",
   "validation_password_required": "Le mot de passe est requis",
 
-  "dashboard_heading": "Accueil",
+  "dashboard_welcome": "Bienvenue,",
   "greeting_morning": "Bonjour, {{name}}",
   "greeting_afternoon": "Bon après-midi, {{name}}",
   "greeting_evening": "Bonsoir, {{name}}",
@@ -63,7 +63,7 @@
   "dashboard_view_all": "Tout afficher",
   "toast_dashboard_failed": "Échec du chargement du tableau de bord",
 
-  "heading_home": "Accueil",
+  "home_subtitle": "Voici le résumé de vos accès par agence.",
   "home_branch_label": "Agence",
   "home_select_branch": "Sélectionner une agence",
   "home_current_branch": "Agence actuelle",

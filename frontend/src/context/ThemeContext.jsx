@@ -34,12 +34,12 @@ function buildMuiTheme(mode) {
     palette: mode === 'dark'
       ? {
           mode,
-          primary: { main: cssVar('--brand', '#EA580C') },
+          primary: { main: cssVar('--brand', '#2563EB') },
           background: { default: cssVar('--page-bg', '#0B1623'), paper: cssVar('--surface', '#13263B') },
           text: { primary: cssVar('--text-body', '#E2E8F0'), secondary: cssVar('--text-3', '#A0AEC0') },
           divider: cssVar('--border', '#2D4560'),
         }
-      : { mode, primary: { main: cssVar('--brand', '#EA580C') } },
+      : { mode, primary: { main: cssVar('--brand', '#1E40AF') } },
   });
 }
 

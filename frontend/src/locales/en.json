@@ -44,7 +44,7 @@
   "validation_password_min6": "Min 6 characters",
   "validation_password_required": "Password is required",
 
-  "dashboard_heading": "Home",
+  "dashboard_welcome": "Welcome,",
   "greeting_morning": "Good morning, {{name}}",
   "greeting_afternoon": "Good afternoon, {{name}}",
   "greeting_evening": "Good evening, {{name}}",
@@ -64,7 +64,7 @@
   "dashboard_view_all": "View all",
   "toast_dashboard_failed": "Failed to load dashboard",
 
-  "heading_home": "Home",
+  "home_subtitle": "Here's your branch access summary.",
   "home_branch_label": "Branch",
   "home_select_branch": "Select Branch",
   "home_current_branch": "Current Branch",

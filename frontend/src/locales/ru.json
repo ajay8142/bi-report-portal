@@ -43,7 +43,7 @@
   "validation_password_min6": "Минимум 6 символов",
   "validation_password_required": "Пароль обязателен",
 
-  "dashboard_heading": "Главная",
+  "dashboard_welcome": "Добро пожаловать,",
   "greeting_morning": "Доброе утро, {{name}}",
   "greeting_afternoon": "Добрый день, {{name}}",
   "greeting_evening": "Добрый вечер, {{name}}",
@@ -63,7 +63,7 @@
   "dashboard_view_all": "Смотреть все",
   "toast_dashboard_failed": "Не удалось загрузить панель управления",
 
-  "heading_home": "Главная",
+  "home_subtitle": "Вот сводка доступа по вашему филиалу.",
   "home_branch_label": "Филиал",
   "home_select_branch": "Выбрать филиал",
   "home_current_branch": "Текущий филиал",

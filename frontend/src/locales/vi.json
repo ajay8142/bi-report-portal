@@ -43,7 +43,7 @@
   "validation_password_min6": "Tối thiểu 6 ký tự",
   "validation_password_required": "Mật khẩu là bắt buộc",
 
-  "dashboard_heading": "Trang chủ",
+  "dashboard_welcome": "Chào mừng,",
   "greeting_morning": "Chào buổi sáng, {{name}}",
   "greeting_afternoon": "Chào buổi chiều, {{name}}",
   "greeting_evening": "Chào buổi tối, {{name}}",
@@ -63,7 +63,7 @@
   "dashboard_view_all": "Xem tất cả",
   "toast_dashboard_failed": "Không thể tải bảng điều khiển",
 
-  "heading_home": "Trang chủ",
+  "home_subtitle": "Đây là tóm tắt quyền truy cập chi nhánh của bạn.",
   "home_branch_label": "Chi nhánh",
   "home_select_branch": "Chọn chi nhánh",
   "home_current_branch": "Chi nhánh hiện tại",

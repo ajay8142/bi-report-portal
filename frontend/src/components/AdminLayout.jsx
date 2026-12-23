@@ -6,6 +6,7 @@ import Topbar from './Topbar';
 import Sidebar from './Sidebar';
 
 const navItems = [
+  { to: '/admin/dashboard',    icon: 'dashboard', key: 'nav_dashboard'    },
   { to: '/admin/view-reports', icon: 'folder',  key: 'nav_view_reports'   },
   { to: '/admin/clients',      icon: 'users',   key: 'nav_users'          },
   { to: '/admin/assign',       icon: 'assign',  key: 'nav_assign_reports' },

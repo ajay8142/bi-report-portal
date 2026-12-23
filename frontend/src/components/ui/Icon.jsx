@@ -5,6 +5,7 @@ import AssignmentOutlined from '@mui/icons-material/AssignmentOutlined';
 import BarChartOutlined from '@mui/icons-material/BarChartOutlined';
 import BlockOutlined from '@mui/icons-material/BlockOutlined';
 import BugReportOutlined from '@mui/icons-material/BugReportOutlined';
+import CalendarTodayOutlined from '@mui/icons-material/CalendarTodayOutlined';
 import CheckOutlined from '@mui/icons-material/CheckOutlined';
 import ChevronRightOutlined from '@mui/icons-material/ChevronRightOutlined';
 import DarkModeOutlined from '@mui/icons-material/DarkModeOutlined';
@@ -59,6 +60,7 @@ const GLYPHS = {
   block:       BlockOutlined,
   branch:      AccountBalanceOutlined,
   bug:         BugReportOutlined,
+  calendar:    CalendarTodayOutlined,
   chart:       BarChartOutlined,
   check:       CheckOutlined,
   chevron:     ChevronRightOutlined,

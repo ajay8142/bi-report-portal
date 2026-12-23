@@ -8,6 +8,8 @@
 //
 //   <ReportsIllustration />
 //   <ComingSoonIllustration />
+//   <BankIllustration />
+//   <OfficeBuildingIllustration />
 
 export function ReportsIllustration({ size = 160 }) {
   return (
@@ -27,6 +29,67 @@ export function ReportsIllustration({ size = 160 }) {
       <circle cx="42" cy="36" r="5" fill="var(--brand)" opacity="0.6" />
     </svg>
   );
+}
+
+// Classical-building silhouette (columns + pediment) — the dashboard welcome
+// banner's decorative watermark. Low-opacity brand tint, meant to bleed off
+// the banner's edge rather than sit as a standalone centred icon like the
+// other two illustrations above.
+export function BankIllustration({ size = 220 }) {
+  return (
+    <svg viewBox="0 0 260 160" width={size} height={size * (160 / 260)} role="img" aria-hidden="true">
+      <g opacity="0.22" fill="var(--brand)">
+        <polygon points="130,14 210,62 50,62" />
+        <rect x="40" y="62" width="180" height="10" />
+        <rect x="63" y="78" width="14" height="60" />
+        <rect x="93" y="78" width="14" height="60" />
+        <rect x="123" y="78" width="14" height="60" />
+        <rect x="153" y="78" width="14" height="60" />
+        <rect x="183" y="78" width="14" height="60" />
+        <rect x="34" y="144" width="192" height="12" rx="2" />
+      </g>
+      <circle cx="130" cy="8" r="5" fill="var(--brand-strong)" opacity="0.55" />
+    </svg>
+  );
+}
+
+// Modern glass office tower — the login page's background scenery. Two
+// stacked rects (a shorter tower behind, a taller one in front) with a
+// generated window grid, so it reads as a bank/corporate HQ photo without
+// actually being one (same bundled-SVG reasoning as the rest of this file).
+export function OfficeBuildingIllustration({ size = 320 }) {
+  const front = { x: 130, y: 40, w: 190, h: 540 };
+  const back  = { x: 20,  y: 170, w: 120, h: 410 };
+
+  const frontWindows = makeWindowGrid(front, { rows: 16, cols: 5, winW: 22, winH: 16, gapX: 8, gapY: 10, marginX: 18, marginY: 22 });
+  const backWindows  = makeWindowGrid(back,  { rows: 11, cols: 3, winW: 20, winH: 14, gapX: 8, gapY: 10, marginX: 14, marginY: 20 });
+
+  return (
+    <svg viewBox="0 0 360 620" width={size} height={size * (620 / 360)} role="img" aria-hidden="true">
+      <rect x={back.x} y={back.y} width={back.w} height={back.h} fill="var(--chrome-bg)" opacity="0.14" />
+      {backWindows.map((w, i) => (
+        <rect key={`b${i}`} x={w.x} y={w.y} width={w.w} height={w.h} fill="var(--chrome-bg)" opacity="0.28" />
+      ))}
+
+      <rect x={front.x} y={front.y} width={front.w} height={front.h} fill="var(--brand)" opacity="0.16" stroke="var(--chrome-bg)" strokeOpacity="0.35" strokeWidth="2" />
+      <rect x={front.x - 6} y={front.y - 10} width={front.w + 12} height="10" fill="var(--chrome-bg)" opacity="0.3" />
+      {frontWindows.map((w, i) => (
+        <rect key={`f${i}`} x={w.x} y={w.y} width={w.w} height={w.h} fill="var(--brand-strong)" opacity="0.4" />
+      ))}
+    </svg>
+  );
+}
+
+function makeWindowGrid(tower, { rows, cols, winW, winH, gapX, gapY, marginX, marginY }) {
+  const startX = tower.x + marginX;
+  const startY = tower.y + marginY;
+  const out = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      out.push({ x: startX + c * (winW + gapX), y: startY + r * (winH + gapY), w: winW, h: winH });
+    }
+  }
+  return out;
 }
 
 export function ComingSoonIllustration({ size = 160 }) {

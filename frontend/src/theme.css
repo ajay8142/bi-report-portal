@@ -28,7 +28,23 @@
      usability, not brand identity.
    ============================================================================= */
 
-:root,
+:root {
+  /* ---- Chrome: the navbar (Topbar.jsx) and sidebar (Sidebar.jsx) ----
+     Fixed solid dark navy in both light and dark mode — unlike every other
+     surface in the app, this one doesn't flip with the theme toggle, so it's
+     declared once here rather than inside the light/dark blocks below. */
+  --chrome-bg: #0B1F3A;
+  --chrome-border: #1E3A5F;
+  --chrome-text: #E2E8F0;
+  --chrome-text-muted: #94A3B8;
+  --chrome-text-muted-2: #64748B;
+  --chrome-hover-bg: rgba(255, 255, 255, 0.08);
+  --chrome-active-bg: rgba(96, 165, 250, 0.18);
+  --chrome-active-text: #60A5FA;
+  --chrome-accent: #60A5FA;
+  --chrome-ctrl-bg: #16324F;
+}
+
 [data-theme='light'] {
   color-scheme: light;
 
@@ -36,11 +52,15 @@
      White text on --brand is ~3.9:1 (fine for buttons/bold labels, which count
      as large text under WCAG) but not enough for small body text, so small
      text/links use --link (--brand-strong) instead, which is ~4.6:1 on white. */
-  --brand: #EA580C;               /* buttons, table/card accents, focus rings */
-  --brand-strong: #C2410C;        /* hover/pressed; also used as --link */
-  --brand-soft: #FFEDD5;          /* tinted backgrounds, row hover, icon chips */
+  /* A richer, more navy-leaning blue than a plain "royal blue" — same hue
+     family as the sidebar/topbar's fixed --chrome-bg navy, so buttons, links
+     and the app name read as one palette with the chrome instead of a
+     lighter blue sitting oddly next to a much darker one. */
+  --brand: #1E40AF;                /* buttons, table/card accents, focus rings */
+  --brand-strong: #1E3A8A;        /* hover/pressed; also used as --link */
+  --brand-soft: #DBEAFE;          /* tinted backgrounds, row hover, icon chips */
   --on-brand: #FFFFFF;
-  --brand-rgb: 234, 88, 12;       /* same colour as --brand, as r,g,b, for rgba() */
+  --brand-rgb: 30, 64, 175;        /* same colour as --brand, as r,g,b, for rgba() */
   --link: var(--brand-strong);
 
   /* Secondary categorical accent (one dashboard stat card, a masking toggle) —
@@ -50,12 +70,12 @@
 
   /* Navbar — white, with the one accent colour used only for the active tab
      and focus ring. In dark mode it stays a dark neutral instead, like every
-     other surface (see below). */
+     other surface (see below). Separate from the sidebar's fixed --chrome-*
+     navy — only the navbar follows the theme toggle. */
   --nav-bg: #FFFFFF;
   --nav-border: #E5E7EB;
   --nav-ctrl-bg: #F3F4F6;          /* selects/inputs sitting on the navbar */
   --nav-text: #111827;
-  --nav-muted: #6B7280;
   --nav-muted-2: #9CA3AF;
   --nav-active-text: var(--link);
   --nav-accent: var(--brand);      /* active underline + focus ring */
@@ -108,12 +128,12 @@
 [data-theme='dark'] {
   color-scheme: dark;
 
-  --brand: #EA580C;
-  --brand-strong: #FB923C;        /* brighter in dark mode so hover still pops on a dark surface */
-  --brand-soft: rgba(234, 88, 12, 0.20);
+  --brand: #2563EB;
+  --brand-strong: #60A5FA;        /* brighter in dark mode so hover still pops on a dark surface */
+  --brand-soft: rgba(37, 99, 235, 0.20);
   --on-brand: #FFFFFF;
-  --brand-rgb: 234, 88, 12;
-  --link: #FDBA74;                 /* lighter still, for small text read against a dark page */
+  --brand-rgb: 37, 99, 235;
+  --link: #93C5FD;                 /* lighter still, for small text read against a dark page */
 
   --brand-purple: #C15BB8;
 
@@ -121,7 +141,6 @@
   --nav-border: #1B3A57;
   --nav-ctrl-bg: #16324F;
   --nav-text: #E2E8F0;
-  --nav-muted: #A0AEC0;
   --nav-muted-2: #718096;
   --nav-active-text: var(--link);
   --nav-accent: var(--brand-strong);

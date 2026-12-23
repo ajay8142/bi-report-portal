@@ -1,6 +1,7 @@
 /* Primary page navigation (see Sidebar.jsx for why this is split from the
    navbar). Pinned to the viewport so it stays visible while the page content
-   scrolls past it. Colours all come from theme.css's tokens. */
+   scrolls past it. Solid dark navy in both light and dark theme, like the
+   navbar (--chrome-* tokens in theme.css) — it doesn't flip with the toggle. */
 
 .sidebar {
   position: sticky;
@@ -10,8 +11,8 @@
   width: 220px;
   display: flex;
   flex-direction: column;
-  background: var(--surface);
-  border-inline-end: 1px solid var(--border-soft);
+  background: var(--chrome-bg);
+  border-inline-end: 1px solid var(--chrome-border);
   overflow-x: hidden;
   transition: width 0.18s ease;
 }
@@ -29,19 +30,19 @@
   height: 56px; /* lines up with the navbar's own height */
   background: transparent;
   border: 0;
-  border-bottom: 1px solid var(--border-soft);
-  color: var(--text-muted);
+  border-bottom: 1px solid var(--chrome-border);
+  color: var(--chrome-text-muted);
   font-size: 20px;
   cursor: pointer;
 }
 
 .sidebar-toggle:hover {
-  background: var(--row-hover);
-  color: var(--link);
+  background: var(--chrome-hover-bg);
+  color: var(--chrome-active-text);
 }
 
 .sidebar-toggle:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--chrome-accent);
   outline-offset: -2px;
 }
 
@@ -56,7 +57,7 @@
    with the primary list above as it grows. */
 .sidebar-nav--secondary {
   margin-top: auto;
-  border-top: 1px solid var(--border-soft);
+  border-top: 1px solid var(--chrome-border);
 }
 
 .sidebar-link {
@@ -65,7 +66,7 @@
   gap: 12px;
   padding: 10px 12px;
   border-radius: 8px;
-  color: var(--text-body);
+  color: var(--chrome-text);
   text-decoration: none;
   font-size: 13.5px;
   font-weight: 500;
@@ -80,18 +81,18 @@
 }
 
 .sidebar-link:hover {
-  background: var(--row-hover);
-  color: var(--link);
+  background: var(--chrome-hover-bg);
+  color: var(--chrome-active-text);
 }
 
 .sidebar-link:focus-visible {
-  outline: 2px solid var(--brand);
+  outline: 2px solid var(--chrome-accent);
   outline-offset: -2px;
 }
 
 .sidebar-link.active {
-  background: var(--brand-soft);
-  color: var(--link);
+  background: var(--chrome-active-bg);
+  color: var(--chrome-active-text);
   font-weight: 600;
 }
 

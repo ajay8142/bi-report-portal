@@ -3,6 +3,7 @@ import Topbar from './Topbar';
 import Sidebar from './Sidebar';
 
 const navItems = [
+  { to: '/client/home',     icon: 'dashboard',  key: 'nav_dashboard'       },
   { to: '/client/generate', icon: 'report',     key: 'nav_generate_report' },
   { to: '/client/history',  icon: 'historyAlt', key: 'nav_report_history'  },
 ];

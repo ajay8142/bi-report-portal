@@ -43,7 +43,7 @@
   "validation_password_min6": "ቢያንስ 6 ቁምፊዎች",
   "validation_password_required": "የይለፍ ቃል ያስፈልጋል",
 
-  "dashboard_heading": "መነሻ",
+  "dashboard_welcome": "እንኳን ደህና መጡ፣",
   "greeting_morning": "እንደምን አደሩ፣ {{name}}",
   "greeting_afternoon": "እንደምን ዋሉ፣ {{name}}",
   "greeting_evening": "እንደምን አመሹ፣ {{name}}",
@@ -63,7 +63,7 @@
   "dashboard_view_all": "ሁሉንም ይመልከቱ",
   "toast_dashboard_failed": "ዳሽቦርድ መጫን አልተሳካም",
 
-  "heading_home": "መነሻ",
+  "home_subtitle": "ይህ የቅርንጫፍዎ የመዳረሻ ማጠቃለያ ነው።",
   "home_branch_label": "ቅርንጫፍ",
   "home_select_branch": "ቅርንጫፍ ይምረጡ",
   "home_current_branch": "አሁን ያለው ቅርንጫፍ",
