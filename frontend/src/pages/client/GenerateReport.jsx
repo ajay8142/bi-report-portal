@@ -406,7 +406,7 @@ export default function GenerateReport() {
   .download-btn {
     position: fixed; top: 14px; right: 18px; z-index: 10;
     display: inline-flex; align-items: center; gap: 6px;
-    padding: 8px 16px; background: #0070B8; color: #fff;
+    padding: 8px 16px; background: #EA580C; color: #fff; /* keep in sync with --brand in theme.css: this is a standalone popup document with no access to the app's stylesheet */
     font: 600 13px/1 system-ui, sans-serif; text-decoration: none;
     border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.25);
   }

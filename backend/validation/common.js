@@ -10,6 +10,12 @@ const idParam = Joi.number().integer().positive().required();
 
 const email = Joi.string().email({ tlds: { allow: false } }).required();
 
+// Must match the codes in frontend/src/constants/languages.js. Shared by
+// adminSchemas (an admin assigning a client's language) and authSchemas (a
+// user changing their own), so the two can never drift apart.
+const REPORT_LANGUAGES = ['EN', 'FR', 'AR', 'RU', 'VI', 'AM', 'TH', 'KM'];
+const reportLanguage = Joi.string().trim().uppercase().valid(...REPORT_LANGUAGES);
+
 // Same complexity rule authController/adminController already enforced ad hoc —
 // centralized so it can't drift between the two call sites.
 const passwordComplexity = Joi.string()
@@ -34,4 +40,4 @@ const reportParamItem = Joi.object({
   defaultValue: Joi.any(),
 }).unknown(true);
 
-module.exports = { idParam, email, passwordComplexity, reportParamItem };
+module.exports = { idParam, email, passwordComplexity, reportParamItem, reportLanguage };

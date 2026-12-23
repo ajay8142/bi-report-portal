@@ -3,6 +3,7 @@ import { ReportEngineProvider, useReportEngine } from '../context/ReportEngineCo
 import { Outlet, useLocation } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import Topbar from './Topbar';
+import Sidebar from './Sidebar';
 
 const navItems = [
   { to: '/admin/dashboard',    icon: 'dashboard', key: 'nav_dashboard'      },
@@ -11,6 +12,13 @@ const navItems = [
   { to: '/admin/assign',       icon: 'assign',    key: 'nav_assign_reports' },
   { to: '/admin/masking',      icon: 'shield',    key: 'nav_masking'        },
   { to: '/admin/logs',         icon: 'history',   key: 'nav_report_logs'    },
+];
+
+// Reached rarely, unlike the task pages above — pinned to the sidebar's
+// bottom instead (see Sidebar.jsx).
+const secondaryNavItems = [
+  { to: '/admin/settings', icon: 'settings', key: 'nav_settings' },
+  { to: '/admin/help',     icon: 'help',     key: 'nav_help'     },
 ];
 
 // value = the REPORT_ENGINE this app's backend understands (see
@@ -45,31 +53,35 @@ function AdminLayoutContent() {
 
   return (
     <div style={s.shell}>
-      <Topbar navItems={navItems} profilePath="/admin/profile">
-        <select
-          className="topbar-select"
-          value={engine || ''}
-          onChange={handleEditionChange}
-          title="Report Edition"
-        >
-          {EDITIONS.map(ed => (
-            <option key={ed.value} value={ed.value}>{t(ed.key)}</option>
-          ))}
-        </select>
-      </Topbar>
+      <Sidebar items={navItems} secondaryItems={secondaryNavItems} />
+      <div style={s.rightCol}>
+        <Topbar profilePath="/admin/profile">
+          <select
+            className="topbar-select"
+            value={engine || ''}
+            onChange={handleEditionChange}
+            title="Report Edition"
+          >
+            {EDITIONS.map(ed => (
+              <option key={ed.value} value={ed.value}>{t(ed.key)}</option>
+            ))}
+          </select>
+        </Topbar>
 
-      <main style={s.main}>
-        {/* Keyed by route so each page fades in when you navigate to it */}
-        <div key={pathname} className="page-enter">
-          <Outlet />
-        </div>
-      </main>
+        <main style={s.main}>
+          {/* Keyed by route so each page fades in when you navigate to it */}
+          <div key={pathname} className="page-enter">
+            <Outlet />
+          </div>
+        </main>
+      </div>
     </div>
   );
 }
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const s = {
-  shell: { display:'flex', flexDirection:'column', minHeight:'100vh', fontFamily:'Inter,sans-serif' },
-  main:  { flex:1, background:'var(--page-bg)', overflowY:'auto' },
+  shell:    { display:'flex', minHeight:'100vh', fontFamily:'Inter,sans-serif' },
+  rightCol: { flex:1, minWidth:0, display:'flex', flexDirection:'column' },
+  main:     { flex:1, background:'var(--page-bg)', overflowY:'auto' },
 };

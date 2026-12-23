@@ -70,10 +70,12 @@ export default function Login() {
 const s = {
   page:  {
     minHeight:'100vh', display:'flex', alignItems:'center', justifyContent:'center',
+    // One accent colour (the brand orange, read from theme.css via --brand-rgb)
+    // fading into a dark neutral base — calmer than the old three-colour blend,
+    // and it re-skins itself the moment --brand-rgb changes for another bank.
     background:`
-      radial-gradient(ellipse at 15% 20%,  rgba(0,112,184,0.75)   0%, transparent 45%),
-      radial-gradient(ellipse at 70% 10%,  rgba(232,32,40,0.60)   0%, transparent 45%),
-      radial-gradient(ellipse at 85% 80%,  rgba(144,40,136,0.75)  0%, transparent 45%),
+      radial-gradient(ellipse at 20% 20%, rgba(var(--brand-rgb), 0.55) 0%, transparent 50%),
+      radial-gradient(ellipse at 80% 85%, rgba(var(--brand-rgb), 0.30) 0%, transparent 55%),
       #0a0f1e
     `.replace(/\s+/g,' '),
   },
@@ -81,10 +83,10 @@ const s = {
   logoWrap: { textAlign:'center', marginBottom:'16px' },
   logo:     { height:'56px', objectFit:'contain' },
   title:    { margin:'10px 0 0', fontSize:'22px', fontWeight:700, color:'var(--heading)' },
-  sub:   { textAlign:'center', color:'#888', marginBottom:'28px', fontSize:'14px' },
+  sub:   { textAlign:'center', color:'var(--text-muted)', marginBottom:'28px', fontSize:'14px' },
   field: { marginBottom:'16px' },
-  label: { display:'block', marginBottom:'6px', fontSize:'13px', fontWeight:600, color:'#333' },
-  input: { width:'100%', padding:'10px 12px', border:'1px solid #ddd', borderRadius:'8px', fontSize:'14px', boxSizing:'border-box' },
-  err:   { color:'#e53935', fontSize:'12px', marginTop:'4px', display:'block' },
+  label: { display:'block', marginBottom:'6px', fontSize:'13px', fontWeight:600, color:'var(--text-body)' },
+  input: { width:'100%', padding:'10px 12px', border:'1px solid var(--border)', borderRadius:'8px', fontSize:'14px', boxSizing:'border-box' },
+  err:   { color:'var(--tone-danger-fg)', fontSize:'12px', marginTop:'4px', display:'block' },
   btn:   { width:'100%', padding:'12px', background:'var(--brand)', color:'var(--on-brand)', border:'none', borderRadius:'8px', fontSize:'15px', fontWeight:600, cursor:'pointer', marginTop:'4px' },
 };

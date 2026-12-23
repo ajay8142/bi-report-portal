@@ -6,52 +6,79 @@
    index.html). Components never hard-code a neutral colour — they read these
    variables, so switching the attribute re-themes the whole portal.
 
-   The light values are exactly the colours the portal has always used.
-
    Any element can pin itself to a theme with its own `data-theme` attribute
    (the login screen does: its translucent white card has to stay light) —
    variables resolve from the nearest ancestor that sets one.
+
+   ---------------------------------------------------------------------------
+   BRAND vs TONE — two separate colour systems, kept apart on purpose:
+
+   · "Brand" (--brand / --brand-strong / --brand-soft / --on-brand / --link /
+     --brand-rgb) is the one colour that identifies a bank's deployment —
+     buttons, links, active nav state, focus rings. To re-skin the whole
+     portal for a different bank, this block (plus the logo/app name) is the
+     only thing that needs to change; every component reads these variables
+     rather than its own hex, so one edit here recolours the entire app.
+
+   · "Tone" (--tone-success / --tone-danger / --tone-warning / --tone-info /
+     --tone-purple / --tone-teal / --tone-neutral) are fixed, universal status
+     colours (success is green, danger is red, ...) plus two extra categorical
+     colours used only to tell file formats apart (rtf/xml chips). These never
+     change per bank — changing what "red" means for an error would hurt
+     usability, not brand identity.
    ============================================================================= */
 
 :root,
 [data-theme='light'] {
   color-scheme: light;
 
-  /* Brand — sampled from the Profinch logo (blue #0070B8, red #E82028, purple
-     #902888). Blue is the one primary colour: buttons, links, active states and
-     table headers. Red is reserved for errors/destructive actions (--tone-danger),
-     so it never doubles as a brand accent. White on --brand is 5.2:1 (AA). */
-  --brand: #0070B8;
-  --brand-strong: #005A94;         /* hover / pressed */
-  --brand-soft: #E6F2FA;           /* tinted backgrounds, row hover */
+  /* ---- Brand: the only block to touch when re-skinning for another bank ----
+     White text on --brand is ~3.9:1 (fine for buttons/bold labels, which count
+     as large text under WCAG) but not enough for small body text, so small
+     text/links use --link (--brand-strong) instead, which is ~4.6:1 on white. */
+  --brand: #EA580C;               /* buttons, table/card accents, focus rings */
+  --brand-strong: #C2410C;        /* hover/pressed; also used as --link */
+  --brand-soft: #FFEDD5;          /* tinted backgrounds, row hover, icon chips */
   --on-brand: #FFFFFF;
-  --brand-purple: #902888;         /* secondary accent from the logo */
+  --brand-rgb: 234, 88, 12;       /* same colour as --brand, as r,g,b, for rgba() */
+  --link: var(--brand-strong);
 
-  /* Navbar */
-  --nav-bg: #0C3C5F;
-  --nav-border: #1A5079;
-  --nav-ctrl-bg: #134A74;          /* selects/inputs sitting on the navbar */
-  --nav-text: #E2E8F0;
-  --nav-muted: #A0AEC0;
-  --nav-muted-2: #718096;
-  --nav-active-text: #FFFFFF;
-  --nav-accent: #56B7F4;           /* active underline + focus ring */
+  /* Secondary categorical accent (one dashboard stat card, a masking toggle) —
+     sampled from the Profinch logo. Not part of the brand system above: it
+     does not change when a bank's brand colour changes. */
+  --brand-purple: #902888;
 
-  /* Table header */
-  --table-head-bg: var(--brand);
-  --table-head-text: #FFFFFF;
+  /* Navbar — white, with the one accent colour used only for the active tab
+     and focus ring. In dark mode it stays a dark neutral instead, like every
+     other surface (see below). */
+  --nav-bg: #FFFFFF;
+  --nav-border: #E5E7EB;
+  --nav-ctrl-bg: #F3F4F6;          /* selects/inputs sitting on the navbar */
+  --nav-text: #111827;
+  --nav-muted: #6B7280;
+  --nav-muted-2: #9CA3AF;
+  --nav-active-text: var(--link);
+  --nav-accent: var(--brand);      /* active underline + focus ring */
+
+  /* Table header — a calm neutral, not solid brand: tables are the single
+     most-repeated element on screen, so painting every header bar in the
+     accent colour would read as loud rather than calm. */
+  --table-head-bg: var(--surface-alt);
+  --table-head-text: var(--heading);
 
   /* Surfaces */
   --page-bg: #f0f2f5;
   --surface: #ffffff;              /* cards, panels, table rows */
-  --surface-alt: #f9fafb;          /* zebra rows, nested panels */
+  --surface-alt: #f9fafb;          /* zebra rows, nested panels, table header */
   --surface-muted: #f5f5f5;        /* neutral buttons */
   --row-hover: var(--brand-soft);
 
-  /* Status chips + tinted buttons: one background/foreground pair per tone */
+  /* Status chips + tinted buttons: one background/foreground pair per tone.
+     Warning is kept yellow/amber (not orange) so it's never mistaken for the
+     brand accent; info stays blue, the universal "info" convention. */
   --tone-success-bg: #E6F5EC;  --tone-success-fg: #1B7A3E;
   --tone-danger-bg:  #FDECEC;  --tone-danger-fg:  #C62828;
-  --tone-warning-bg: #FFF3DC;  --tone-warning-fg: #9A5B00;
+  --tone-warning-bg: #FEF3C7;  --tone-warning-fg: #92400E;
   --tone-info-bg:    #E6F2FA;  --tone-info-fg:    #00588F;
   --tone-purple-bg:  #F5E8F4;  --tone-purple-fg:  #7B2174;
   --tone-teal-bg:    #DFF3F1;  --tone-teal-fg:    #00796B;
@@ -62,14 +89,13 @@
   --sk-shine: #F4F7FA;
 
   /* Text */
-  --heading: #0C3C5F;
+  --heading: #111827;
   --text-body: #333333;
   --text-2: #555555;
   --text-3: #666666;
   --text-muted: #888888;
   --text-faint: #aaaaaa;
   --text-sep: #bbbbbb;
-  --link: var(--brand);
 
   /* Lines + form controls */
   --border: #dddddd;
@@ -77,15 +103,19 @@
   --border-soft: #eeeeee;
   --input-bg: Field;               /* system colours: identical to the browser default */
   --input-text: FieldText;
-
-  /* index.css variables (Vite template leftovers still referenced there) */
-  --bg: var(--page-bg);
-  --text: var(--text-3);
-  --text-h: var(--heading);
 }
 
 [data-theme='dark'] {
   color-scheme: dark;
+
+  --brand: #EA580C;
+  --brand-strong: #FB923C;        /* brighter in dark mode so hover still pops on a dark surface */
+  --brand-soft: rgba(234, 88, 12, 0.20);
+  --on-brand: #FFFFFF;
+  --brand-rgb: 234, 88, 12;
+  --link: #FDBA74;                 /* lighter still, for small text read against a dark page */
+
+  --brand-purple: #C15BB8;
 
   --nav-bg: #0F2439;
   --nav-border: #1B3A57;
@@ -93,28 +123,21 @@
   --nav-text: #E2E8F0;
   --nav-muted: #A0AEC0;
   --nav-muted-2: #718096;
-  --nav-active-text: #FFFFFF;
-  --nav-accent: #63B3ED;
+  --nav-active-text: var(--link);
+  --nav-accent: var(--brand-strong);
 
-  /* Same logo blue for fills (white text stays AA); links use a lighter tint */
-  --brand: #0070B8;
-  --brand-strong: #0A86D6;
-  --brand-soft: #123A5A;
-  --on-brand: #FFFFFF;
-  --brand-purple: #C15BB8;
-
-  --table-head-bg: #0B5C93;
-  --table-head-text: #FFFFFF;
+  --table-head-bg: var(--surface-alt);
+  --table-head-text: var(--heading);
 
   --page-bg: #0B1623;
   --surface: #13263B;
   --surface-alt: #172D45;
   --surface-muted: #1E3650;
-  --row-hover: #17405F;
+  --row-hover: var(--brand-soft);
 
   --tone-success-bg: rgba(52, 190, 110, 0.16);  --tone-success-fg: #6FDC9B;
   --tone-danger-bg:  rgba(255, 99, 99, 0.16);   --tone-danger-fg:  #FF8E8E;
-  --tone-warning-bg: rgba(255, 180, 50, 0.16);  --tone-warning-fg: #FFC966;
+  --tone-warning-bg: rgba(255, 200, 60, 0.16);  --tone-warning-fg: #FFD166;
   --tone-info-bg:    rgba(0, 112, 184, 0.30);   --tone-info-fg:    #7CC6F5;
   --tone-purple-bg:  rgba(200, 90, 190, 0.20);  --tone-purple-fg:  #E59BDD;
   --tone-teal-bg:    rgba(40, 190, 175, 0.16);  --tone-teal-fg:    #5FD8CC;
@@ -130,7 +153,6 @@
   --text-muted: #A0AEC0;
   --text-faint: #8A9BB0;
   --text-sep: #4A5568;
-  --link: #5BB4EE;
 
   --border: #2D4560;
   --border-strong: #3A5675;

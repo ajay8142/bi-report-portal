@@ -49,13 +49,37 @@ exports.login = async (req, res) => {
 // would get a 403 there). Same shape as clientController.getProfile.
 exports.getProfile = async (req, res) => {
   const result = await db.execute(
-    `SELECT USER_ID, NAME, EMAIL, ROLE, CREATED_AT, REPORT_LANGUAGE FROM USERS WHERE USER_ID = :id`,
+    `SELECT USER_ID, USER_NAME, NAME, EMAIL, ROLE, CREATED_AT, REPORT_LANGUAGE FROM USERS WHERE USER_ID = :id`,
     { id: req.user.userId }
   );
   if (!result.rows.length)
     return res.status(404).json({ success: false, message: 'User not found' });
   const row = result.rows[0];
   res.json({ success: true, data: { ...row, language: (row.REPORT_LANGUAGE || 'EN').toLowerCase() } });
+};
+
+// Self-service display-name change (Profile page's "Edit Profile"). Email and
+// USER_NAME (their Flexcube id) are never user-editable, so this only ever
+// touches NAME.
+exports.updateProfile = async (req, res) => {
+  const name = req.body.name.trim();
+  await db.execute(
+    `UPDATE USERS SET NAME = :name, UPDATED_AT = SYSTIMESTAMP WHERE USER_ID = :id`,
+    { name, id: req.user.userId }
+  );
+  res.json({ success: true, data: { name } });
+};
+
+// Self-service language change (Profile page's Preferences tab). Takes effect
+// immediately: clientController.runReport reads USERS.REPORT_LANGUAGE fresh
+// on every run rather than from the JWT, so no re-login is needed.
+exports.updateLanguage = async (req, res) => {
+  const { language } = req.body; // already upper-cased and validated by authSchemas.updateLanguage
+  await db.execute(
+    `UPDATE USERS SET REPORT_LANGUAGE = :language, UPDATED_AT = SYSTIMESTAMP WHERE USER_ID = :id`,
+    { language, id: req.user.userId }
+  );
+  res.json({ success: true, data: { language: language.toLowerCase() } });
 };
 
 exports.changePassword = async (req, res) => {

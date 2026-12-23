@@ -1,13 +1,9 @@
 // backend/validation/adminSchemas.js
 const Joi = require('joi');
-const { idParam, email, passwordComplexity } = require('./common');
+const { idParam, email, passwordComplexity, reportLanguage } = require('./common');
 
 // Must match the ENGINES keys in config/reportEngine.js.
 const ENGINE_NAMES = ['bip', 'reportingtool'];
-
-// Must match the codes in frontend/src/constants/languages.js.
-const REPORT_LANGUAGES = ['EN', 'FR', 'AR', 'RU', 'VI', 'AM', 'TH', 'KM'];
-const reportLanguage = Joi.string().trim().uppercase().valid(...REPORT_LANGUAGES);
 
 // Data masking (maskingEngine.js / admin Masking page). Must match
 // maskingEngine.MASK_TYPES and the MASKING_RULES table (config/db.js).

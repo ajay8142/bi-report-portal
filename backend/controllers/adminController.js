@@ -90,6 +90,46 @@ exports.getDashboard = async (req, res) => {
   });
 };
 
+// GET /admin/dashboard/activity — powers the home page's trend chart and
+// "Recent Activity" feed: both read AUDIT_LOGS across *all* clients of the
+// current edition (unlike getClientHistory, which is scoped to one client).
+// Bounded by the same retention window as every other log read (see
+// logRetention.js) — there's never more than RETENTION_DAYS of history to
+// show here anyway.
+exports.getDashboardActivity = async (req, res) => {
+  const reportServer = reportEngine.getServerForEngine();
+
+  const recentResult = await db.execute(
+    `SELECT a.LOG_ID, a.REPORT_NAME, a.ACTION, a.FORMAT, a.CREATED_AT, u.NAME AS CLIENT_NAME
+     FROM AUDIT_LOGS a
+     JOIN USERS u ON u.USER_ID = a.USER_ID
+     WHERE a.CREATED_AT >= SYSTIMESTAMP - NUMTODSINTERVAL(:retentionDays, 'DAY')
+       AND u.REPORT_SERVER = :reportServer
+     ORDER BY a.CREATED_AT DESC
+     FETCH FIRST 8 ROWS ONLY`,
+    { retentionDays: RETENTION_DAYS, reportServer }
+  );
+
+  const trendResult = await db.execute(
+    `SELECT TO_CHAR(TRUNC(a.CREATED_AT), 'YYYY-MM-DD') AS DAY, COUNT(*) AS CNT
+     FROM AUDIT_LOGS a
+     JOIN USERS u ON u.USER_ID = a.USER_ID
+     WHERE a.CREATED_AT >= SYSTIMESTAMP - NUMTODSINTERVAL(:retentionDays, 'DAY')
+       AND u.REPORT_SERVER = :reportServer
+     GROUP BY TRUNC(a.CREATED_AT)
+     ORDER BY TRUNC(a.CREATED_AT)`,
+    { retentionDays: RETENTION_DAYS, reportServer }
+  );
+
+  res.json({
+    success: true,
+    data: {
+      recent: recentResult.rows,
+      trend: trendResult.rows.map(r => ({ day: r.DAY, count: r.CNT })),
+    },
+  });
+};
+
 exports.getModules = async (req, res) => {
   const modules = await bip.getModules(req.query.path || '/Generic Reports');
   res.json({ success: true, data: modules });
