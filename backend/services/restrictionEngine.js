@@ -347,30 +347,56 @@ function bindName(dimensionId, column) {
   return `restrict_${(dimensionId + '_' + column).replace(/[^A-Za-z0-9_]/g, '_')}`;
 }
 
+// Just the IN/NOT IN fragment (chunked for ORA-01795's 1000-item limit),
+// shared by buildCondition (one dimension, one column) and
+// buildRoleScopedCondition (one role's branch/account-class pair, see below).
+function buildInFragment(qualifier, column, mode, values, bind) {
+  const binds = {};
+  if (mode === 'whitelist' && !values.length) return { text: '1 = 0', binds };
+  const op = mode === 'blocklist' ? 'NOT IN' : 'IN';
+  const sorted = values.map(String).sort();
+  const chunks = [];
+  for (let i = 0; i < sorted.length; i += 999) chunks.push(sorted.slice(i, i + 999)); // ORA-01795
+  let text;
+  if (chunks.length <= 1) {
+    text = `${qualifier}.${column} ${op} (:${bind})`;
+    binds[bind] = sorted.join(',');
+  } else {
+    const joiner = mode === 'blocklist' ? ' AND ' : ' OR ';
+    text = '(' + chunks.map((chunk, idx) => {
+      binds[`${bind}_${idx}`] = chunk.join(',');
+      return `${qualifier}.${column} ${op} (:${bind}_${idx})`;
+    }).join(joiner) + ')';
+  }
+  return { text, binds };
+}
+
 // Same condition text as sql_restrict.apply_restrictions_to_sql.
 function buildCondition(qualifier, column, { dim, mode, values, nullPasses }) {
   const bind = bindName(dim.dimension_id, column);
-  const binds = {};
-  let text;
-  if (mode === 'whitelist' && !values.length) {
-    text = '1 = 0';
-  } else {
-    const op = mode === 'blocklist' ? 'NOT IN' : 'IN';
-    const sorted = values.map(String).sort();
-    const chunks = [];
-    for (let i = 0; i < sorted.length; i += 999) chunks.push(sorted.slice(i, i + 999)); // ORA-01795
-    if (chunks.length <= 1) {
-      text = `${qualifier}.${column} ${op} (:${bind})`;
-      binds[bind] = sorted.join(',');
-    } else {
-      const joiner = mode === 'blocklist' ? ' AND ' : ' OR ';
-      text = '(' + chunks.map((chunk, idx) => {
-        binds[`${bind}_${idx}`] = chunk.join(',');
-        return `${qualifier}.${column} ${op} (:${bind}_${idx})`;
-      }).join(joiner) + ')';
-    }
-  }
+  let { text, binds } = buildInFragment(qualifier, column, mode, values, bind);
   if (nullPasses) text = `(${text} OR ${qualifier}.${column} IS NULL)`;
+  return { text, binds };
+}
+
+// Account Class's role-scoped condition: ((branch IN (role1 branches) AND
+// account_class IN (role1 classes)) OR (branch IN (role2 branches) AND
+// account_class IN (role2 classes)) OR ...). branchQualifier/branchColumn and
+// acctQualifier/acctColumn can be different tables (a joined query where
+// branch comes off one table and account class off another) — see where this
+// is called in injectRestrictions for how the branch side is chosen.
+function buildRoleScopedCondition(dimensionId, branchQualifier, branchColumn, acctQualifier, acctColumn, roles) {
+  if (!roles.length) return { text: '1 = 0', binds: {} };
+  const binds = {};
+  const orParts = roles.map((role, i) => {
+    const branchBind = bindName(dimensionId, `${branchColumn}_br${i}`);
+    const acctBind = bindName(dimensionId, `${acctColumn}_ac${i}`);
+    const branchFrag = buildInFragment(branchQualifier, branchColumn, 'whitelist', role.branches, branchBind);
+    const acctFrag = buildInFragment(acctQualifier, acctColumn, 'whitelist', role.accountClasses, acctBind);
+    Object.assign(binds, branchFrag.binds, acctFrag.binds);
+    return `(${branchFrag.text} AND ${acctFrag.text})`;
+  });
+  const text = orParts.length === 1 ? orParts[0] : `(${orParts.join(' OR ')})`;
   return { text, binds };
 }
 
@@ -421,7 +447,7 @@ function planDimensions(usedTables, catalog, dimensionConfigs, restrictions, not
       const primary = entries.filter((e) => !secondary.has(e.table) && !(e.canonical && secondary.has(e.canonical)));
       if (primary.length) entries = primary;
     }
-    if (entries.length) plan.push({ dim, mode, values, nullPasses: !!vcfg.null_passes, entries });
+    if (entries.length) plan.push({ dim, mode, values, nullPasses: !!vcfg.null_passes, entries, roles: restriction.roles || null });
     notes?.push(entries.length
       ? {
         dimension: dim.name,
@@ -508,18 +534,52 @@ async function injectRestrictions(sql, dimensionConfigs, restrictions, label = '
   const applied = [];
   const blockEdits = []; // debug trace only
   let blockNo = 0;
+  // The Branch dimension's own plan (if any) — used below to pair a role-scoped
+  // Account Class condition with a branch column, which may sit on a different
+  // table than Account Class's own column in a joined query.
+  const branchPlan = plan.find((pp) => (pp.dim.name || '').trim().toUpperCase() === 'BRANCH');
+
   for (const block of blocks) {
     blockNo++;
     const conds = [];
+    // Every branch-column occurrence in THIS block, keyed by table name (first
+    // occurrence wins if a table appears twice) — real tables actually present
+    // in this query, not just configured anywhere. Used to pick the branch side
+    // of a role-scoped Account Class condition: prefer the same table Account
+    // Class matched on, otherwise any other joined table that has a branch column.
+    const branchOccurrencesByTable = new Map();
+    if (branchPlan) {
+      for (const bt of block.tables) {
+        if (bt.name === 'DUAL' || cteNames.has(bt.name) || branchOccurrencesByTable.has(bt.name)) continue;
+        const be = branchPlan.entries.find((e) => e.table === bt.name);
+        if (be) branchOccurrencesByTable.set(bt.name, { qualifier: bt.qualifier, column: be.column });
+      }
+    }
+    const anyBranchOccurrence = branchOccurrencesByTable.size ? [...branchOccurrencesByTable.values()][0] : null;
+
     for (const t of block.tables) {
       if (t.name === 'DUAL' || cteNames.has(t.name)) continue;
       for (const p of plan) {
         for (const e of p.entries) {
           if (e.table !== t.name) continue;
-          const { text, binds } = buildCondition(t.qualifier, e.column, p);
+          let text, binds, branchColumnUsed;
+          if (p.roles && p.roles.length) {
+            const branchSide = branchOccurrencesByTable.get(t.name) || anyBranchOccurrence;
+            if (branchSide) {
+              ({ text, binds } = buildRoleScopedCondition(p.dim.dimension_id, branchSide.qualifier, branchSide.column, t.qualifier, e.column, p.roles));
+              branchColumnUsed = branchSide.column;
+            } else {
+              // No branch column anywhere in this query — nothing to correlate
+              // against, so fall back to the flat union of allowed classes
+              // across every role (same as before this feature existed).
+              ({ text, binds } = buildCondition(t.qualifier, e.column, p));
+            }
+          } else {
+            ({ text, binds } = buildCondition(t.qualifier, e.column, p));
+          }
           conds.push(text);
           Object.assign(params, binds);
-          applied.push({ dimension: p.dim.name, table: e.table, column: e.column });
+          applied.push({ dimension: p.dim.name, table: e.table, column: e.column, ...(branchColumnUsed ? { correlatedWithBranchColumn: branchColumnUsed } : {}) });
         }
       }
     }

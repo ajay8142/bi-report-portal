@@ -45,4 +45,10 @@ router.get('/access/products',                     ctrl.getProducts);
 router.post('/access/products',                    validate(schemas.accessMutation),      ctrl.addProduct);
 router.delete('/access/products/:userId/:code',    validate(schemas.accessDeletion),      ctrl.deleteProduct);
 
+// MFA management
+router.put('/users/:id/mfa-required',              validate(schemas.setMfaRequired),      ctrl.setMfaRequired);
+router.post('/users/:id/mfa-reset',                validate(schemas.idParams),            ctrl.resetUserMfa);
+router.post('/mfa/require-all-admins',             validate(schemas.requireMfaBulk),      ctrl.requireMfaForAllAdmins);
+router.post('/mfa/require-all-users',              validate(schemas.requireMfaBulk),      ctrl.requireMfaForAllUsers);
+
 module.exports = router;

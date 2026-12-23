@@ -17,6 +17,7 @@ const healthRoutes        = require('./routes/healthRoutes');
 const authRoutesFactory   = require('./routes/authRoutes');
 const adminRoutes         = require('./routes/adminRoutes');
 const clientRoutesFactory = require('./routes/clientRoutes');
+const mfaRoutes           = require('./routes/mfaRoutes');
 
 const app = express();
 
@@ -40,6 +41,7 @@ app.use('/api', limiters.general);
 app.use('/api/auth',   authRoutesFactory(limiters));
 app.use('/api/admin',  adminRoutes);
 app.use('/api/client', clientRoutesFactory(limiters));
+app.use('/api/mfa',    mfaRoutes);
 
 // Global error handler
 app.use((err, req, res, next) => {

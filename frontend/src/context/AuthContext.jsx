@@ -1,5 +1,6 @@
 import { createContext, useContext, useState } from 'react';
 import { clearSession } from '../utils/session';
+import api from '../api/axiosInstance';
 
 const AuthContext = createContext(null);
 
@@ -8,9 +9,10 @@ export function AuthProvider({ children }) {
     try { return JSON.parse(localStorage.getItem('user')); } catch { return null; }
   });
 
-  const login = (token, userData) => {
+  const login = (token, userData, refreshToken) => {
     localStorage.setItem('token', token);
     localStorage.setItem('user', JSON.stringify(userData));
+    if (refreshToken) localStorage.setItem('refreshToken', refreshToken);
     setUser(userData);
   };
 
@@ -25,6 +27,10 @@ export function AuthProvider({ children }) {
   };
 
   const logout = () => {
+    // Best-effort: revoke the refresh token server-side so it can't be reused
+    // even if the browser's copy leaks. Session is cleared either way.
+    const refreshToken = localStorage.getItem('refreshToken');
+    if (refreshToken) api.post('/auth/logout', { refreshToken }).catch(() => {});
     clearSession();   // keeps device-level preferences (theme)
     setUser(null);
     window.location.href = '/login';

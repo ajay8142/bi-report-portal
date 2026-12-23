@@ -1,6 +1,7 @@
 // backend/validation/adminSchemas.js
 const Joi = require('joi');
-const { idParam, email, passwordComplexity } = require('./common');
+const { idParam, email, passwordComplexity, RESTRICTION_FROM_VALUES } = require('./common');
+const restrictionFrom = Joi.string().valid(...RESTRICTION_FROM_VALUES);
 
 // Must match the ENGINES keys in config/reportEngine.js.
 const ENGINE_NAMES = ['bip', 'reportingtool'];
@@ -67,6 +68,7 @@ module.exports = {
       email,
       password: passwordComplexity,
       report_language: reportLanguage.default('EN'),
+      restriction_from: restrictionFrom,
     }),
   },
 
@@ -78,7 +80,19 @@ module.exports = {
       is_active: Joi.number().valid(0, 1), // frontend sends 0/1, not true/false — see Clients.jsx
       report_language: reportLanguage,
       debug_enabled: Joi.number().valid(0, 1), // 1 = trace every report this user runs
+      restriction_from: restrictionFrom,
     }).min(1), // at least one field to update
+  },
+
+  setMfaRequired: {
+    params: Joi.object({ id: idParam }),
+    body: Joi.object({ required: Joi.boolean().required() }),
+  },
+
+  requireMfaBulk: {
+    body: Joi.object({
+      excludeUserIds: Joi.array().items(Joi.number().integer().positive()).default([]),
+    }),
   },
 
   // :id (a client's own USER_ID) — used by updateClient/deleteClient.

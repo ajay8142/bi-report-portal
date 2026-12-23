@@ -35,6 +35,7 @@ function RestrictionItem({ dim }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const hasValues = dim.restricted && dim.values.length > 0;
+  const hasRoles = dim.restricted && Array.isArray(dim.roles) && dim.roles.length > 0;
   const searchable = hasValues && SEARCHABLE.test(dim.name);
   const q = query.trim().toUpperCase();
   const shown = q ? dim.values.filter((v) => v.toUpperCase().includes(q)) : dim.values;
@@ -75,15 +76,40 @@ function RestrictionItem({ dim }) {
               {q && <div style={s.note}>{t('restrictions_matches', { shown: shown.length, count: dim.values.length })}</div>}
             </>
           )}
+          {hasRoles && (
+            <div style={s.roleWrap}>
+              <div style={s.note}>{t('restrictions_role_breakdown_note')}</div>
+              {dim.roles.map((role) => (
+                <div key={role.roleId} style={s.roleCard}>
+                  <div style={s.roleHead}>{t('restrictions_role')}: {role.roleId}</div>
+                  <div style={s.roleRow}>
+                    <span style={s.roleLabel}>{t('restrictions_branches')}:</span>
+                    <div style={s.values}>
+                      {role.branches.map((b) => <span key={b} style={s.value}>{b}</span>)}
+                    </div>
+                  </div>
+                  <div style={s.roleRow}>
+                    <span style={s.roleLabel}>{t('restrictions_account_classes')}:</span>
+                    <div style={s.values}>
+                      {role.accountClasses.map((ac) => <span key={ac} style={s.value}>{ac}</span>)}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-// "Restrictions" section: Branch Code / Product Code values this user is
-// allowed, resolved the same way a report run resolves them (Account Class is
-// left out of this display — see backend clientController.getRestrictions).
+// "Restrictions" section: Branch Code / Product Code / Account Class values
+// this user is allowed, resolved the same way a report run resolves them (see
+// backend clientController.getRestrictions). Account Class additionally
+// carries a role -> branches -> account-classes breakdown (dim.roles), shown
+// below the flat value list, since actual row-level restriction is applied
+// per-role (branch AND account class combo), not as one flat allow-list.
 // Loaded when opened — or right away when defaultOpen is set. `endpoint` is
 // the user's own self-service route (/client/restrictions) — there is no
 // admin-side equivalent today.
@@ -142,6 +168,11 @@ const s = {
   itemBody:       { display:'flex', flexDirection:'column', gap:'10px', padding:'4px 16px 16px', borderTop:'1px solid var(--border)', paddingTop:'14px' },
   note:           { fontSize:'12px', color:'var(--text-muted)' },
   error:          { fontSize:'13px', color:'var(--tone-danger-fg)' },
+  roleWrap:       { display:'flex', flexDirection:'column', gap:'8px', marginTop:'4px' },
+  roleCard:       { background:'var(--surface-muted)', border:'1px solid var(--border)', borderRadius:'10px', padding:'10px 12px', display:'flex', flexDirection:'column', gap:'6px' },
+  roleHead:       { fontSize:'13px', fontWeight:700, color:'var(--heading)' },
+  roleRow:        { display:'flex', flexDirection:'column', gap:'4px' },
+  roleLabel:      { fontSize:'11px', fontWeight:600, color:'var(--text-muted)', textTransform:'uppercase' },
   searchWrap:     { position:'relative', maxWidth:'420px' },
   searchIcon:     { position:'absolute', insetInlineStart:'10px', top:'50%', transform:'translateY(-50%)', color:'var(--text-muted)', fontSize:'15px', pointerEvents:'none' },
   search:         { width:'100%', padding:'8px 10px 8px 30px', border:'1px solid var(--border)', borderRadius:'8px', fontSize:'13px', boxSizing:'border-box', background:'var(--surface-muted)', color:'var(--text-body)', outline:'none' },

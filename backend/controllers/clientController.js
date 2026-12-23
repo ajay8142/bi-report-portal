@@ -191,7 +191,11 @@ const CORE_BANKING_FILTERS = [
   // (GenerateReport.jsx only renders a menu when lovLabels is non-empty).
   // Row-level class restriction is still enforced in SQL at run time by
   // restrictionEngine (ACCOUNT_CLASS dimension), independent of this filter.
-  { test: label => label.includes('ACCOUNT') && label.includes('CLASS') && !label.includes('TYPE'), fn: 'PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES' },
+  // GET_ALLOWED_ACCOUNT_CLASSES now returns a CLOB of role/branch/account-class
+  // JSON, not a SQL collection — usesAccountClassCache routes this matcher
+  // through restrictionValues' per-login cache (see below) instead of the
+  // generic TABLE(fn(...)) call every other matcher uses.
+  { test: label => label.includes('ACCOUNT') && label.includes('CLASS') && !label.includes('TYPE'), fn: 'PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES', usesAccountClassCache: true },
   // No GL entry: the GL restriction was removed (PKG_USER_REPORT_RESTRICTION has no
   // GET_ALLOWED_GLS any more), so a GL CODE parameter is not narrowed at all.
 ];
@@ -223,16 +227,21 @@ async function applyCoreBankingFilter(userId, params) {
           bindParams.pmModule = moduleValue;
           fnArgs += ', :pmModule';
         }
-        const rows = matcher.fn
-          ? await db.execute(
-              `SELECT COLUMN_VALUE AS VAL FROM TABLE(${matcher.fn}(${fnArgs}))`,
-              bindParams
-            )
-          : await db.execute(
-              `SELECT DISTINCT ${matcher.column} AS VAL FROM ${matcher.table} WHERE USER_ID = :userName ${matcher.where}`,
-              { userName }
-            );
-        allowedCache[cacheKey] = new Set(rows.rows.map(r => String(r.VAL).toUpperCase()));
+        if (matcher.usesAccountClassCache) {
+          const allowed = await restrictionValues.getAccountClassAllowedSet(userName);
+          allowedCache[cacheKey] = new Set([...allowed].map(v => String(v).toUpperCase()));
+        } else {
+          const rows = matcher.fn
+            ? await db.execute(
+                `SELECT COLUMN_VALUE AS VAL FROM TABLE(${matcher.fn}(${fnArgs}))`,
+                bindParams
+              )
+            : await db.execute(
+                `SELECT DISTINCT ${matcher.column} AS VAL FROM ${matcher.table} WHERE USER_ID = :userName ${matcher.where}`,
+                { userName }
+              );
+          allowedCache[cacheKey] = new Set(rows.rows.map(r => String(r.VAL).toUpperCase()));
+        }
       }
 
       const allowedSet = allowedCache[cacheKey];
@@ -301,7 +310,7 @@ async function getFlexcubeUserId(userId) {
 
 exports.getProfile = async (req, res) => {
   const result = await db.execute(
-    `SELECT USER_ID, NAME, EMAIL, ROLE, CREATED_AT, REPORT_LANGUAGE, RESTRICTION_FROM FROM USERS WHERE USER_ID = :id`,
+    `SELECT USER_ID, NAME, EMAIL, ROLE, CREATED_AT, REPORT_LANGUAGE, RESTRICTION_FROM, MFA_REQUIRED, MFA_ENABLED FROM USERS WHERE USER_ID = :id`,
     { id: req.user.userId }
   );
   if (!result.rows.length)
@@ -813,13 +822,12 @@ async function resolveCurrentBranch(userId, userName) {
   return userRow.rows[0]?.CURRENT_BRANCH || homeBranch;
 }
 
-// The restriction dimensions shown on the client's own Home page: Branch Code
-// and Product Code only — Account Class is deliberately left out here (and its
-// PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES package function not
-// even called) since this is a display-only summary, not report filtering.
-// Account Class restriction is still fully enforced at report run time
-// (runReportImpl -> restrictionEngine.getRestrictedDatasets -> this same
-// restrictionValues.resolveRestrictions, called there with no `only` filter).
+// The restriction dimensions shown on the client's own Home page: Branch Code,
+// Product Code, and Account Class. Account Class is resolved from the cached
+// per-login GET_ALLOWED_ACCOUNT_CLASSES CLOB (restrictionValues.js's
+// accountClassCache) — it carries a `roles` breakdown (role -> branches ->
+// account classes) alongside the flat `values` union, which the frontend
+// renders as the structured role/branch/account-class JSON.
 exports.getRestrictions = async (req, res) => {
   const userId = req.user.userId;
   try {
@@ -828,7 +836,7 @@ exports.getRestrictions = async (req, res) => {
       return res.status(400).json({ success: false, message: 'No FLEXCUBE user mapped to this account' });
 
     const dims = await reportingToolService.getRestrictionConfig();
-    const SHOWN = [['BRANCH', 'Branch Code'], ['PRODUCT CODE', 'Product Code']];
+    const SHOWN = [['BRANCH', 'Branch Code'], ['PRODUCT CODE', 'Product Code'], ['ACCOUNT CLASS', 'Account Class']];
     let resolved;
     try {
       resolved = await restrictionValues.resolveRestrictions(userName, null, { only: SHOWN.map(([key]) => key) });
@@ -839,7 +847,17 @@ exports.getRestrictions = async (req, res) => {
       const d = (dims || []).find((x) => (x.name || '').trim().toUpperCase() === key);
       if (!d) return null;
       const r = resolved[d.dimension_id];
-      return { id: d.dimension_id, name: label, restricted: !!r, values: r ? [...r.values].sort() : [] };
+      return {
+        id: d.dimension_id,
+        name: label,
+        restricted: !!r,
+        values: r ? [...r.values].sort() : [],
+        roles: r?.roles ? r.roles.map(role => ({
+          roleId: role.roleId,
+          branches: [...role.branches].sort(),
+          accountClasses: [...role.accountClasses].sort(),
+        })) : null,
+      };
     }).filter(Boolean);
     res.json({ success: true, data: { flexcubeUser: userName, dimensions } });
   } catch (err) {

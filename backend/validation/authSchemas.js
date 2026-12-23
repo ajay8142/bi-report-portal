@@ -16,4 +16,12 @@ module.exports = {
       newPassword: passwordComplexity,
     }),
   },
+
+  refresh: {
+    body: Joi.object({ refreshToken: Joi.string().required() }),
+  },
+
+  logout: {
+    body: Joi.object({ refreshToken: Joi.string().allow('').optional() }),
+  },
 };
