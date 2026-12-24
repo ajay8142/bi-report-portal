@@ -13,6 +13,8 @@ import MaskingRules from './pages/admin/MaskingRules';
 import UserRoleManagement from './pages/admin/UserRoleManagement';
 import ReportLogs from './pages/admin/ReportLogs';
 import Profile from './pages/shared/Profile';
+import Settings from './pages/shared/Settings';
+import Help from './pages/shared/Help';
 import Home from './pages/client/Home';
 import GenerateReport from './pages/client/GenerateReport';
 import ReportHistory from './pages/client/ReportHistory';
@@ -59,6 +61,8 @@ export default function App() {
                 <Route path="logs"         element={<ReportLogs />} />
                 <Route path="trace/:logId" element={<TraceViewer />} />
                 <Route path="profile"      element={<Profile />} />
+                <Route path="settings"     element={<Settings />} />
+                <Route path="help"         element={<Help />} />
               </Route>
 
               {/* Client Routes */}
@@ -68,6 +72,8 @@ export default function App() {
                 <Route path="profile"  element={<Profile />} />
                 <Route path="generate" element={<GenerateReport />} />
                 <Route path="history"  element={<ReportHistory />} />
+                <Route path="settings" element={<Settings />} />
+                <Route path="help"     element={<Help />} />
               </Route>
 
               <Route path="*" element={<Navigate to="/login" replace />} />

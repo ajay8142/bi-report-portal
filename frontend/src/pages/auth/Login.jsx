@@ -8,6 +8,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import api from '../../api/axiosInstance';
 import toast from 'react-hot-toast';
 import profinchLogo from '../../assets/profinchlogo.png';
+import { OfficeBuildingIllustration } from '../../components/ui/Illustration';
 import MfaEnrollment from '../../components/MfaEnrollment';
 
 // No user is logged in yet on this screen, so there's no assigned language to
@@ -84,6 +85,13 @@ export default function Login() {
     // Pinned to the light theme: the card is translucent white over a fixed
     // dark gradient, so it must not pick up the dark theme's light-on-dark text.
     <div style={s.page} data-theme="light">
+      <div style={s.decorCircleOuter} />
+      <div style={s.decorCircleInner} />
+      <div style={s.building}><OfficeBuildingIllustration size={360} /></div>
+      <svg style={s.wave} viewBox="0 0 1440 160" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0,70 C320,140 1120,10 1440,80 L1440,160 L0,160 Z" fill="var(--chrome-bg)" />
+      </svg>
+
       <div className="page-enter" style={s.card}>
         <div style={s.logoWrap}>
           <img src={profinchLogo} alt="Profinch" style={s.logo} />
@@ -149,25 +157,33 @@ export default function Login() {
 
 const s = {
   page:  {
+    position:'relative', overflow:'hidden',
     minHeight:'100vh', display:'flex', alignItems:'center', justifyContent:'center',
+    // Soft blue wash (brand colour via --brand-rgb, so it re-skins itself for
+    // another bank) over a light neutral base; the building/circles/wave below
+    // sit on top of this as scenery, with the dark chrome wave anchoring the
+    // bottom edge.
     background:`
-      radial-gradient(ellipse at 15% 20%,  rgba(0,112,184,0.75)   0%, transparent 45%),
-      radial-gradient(ellipse at 70% 10%,  rgba(232,32,40,0.60)   0%, transparent 45%),
-      radial-gradient(ellipse at 85% 80%,  rgba(144,40,136,0.75)  0%, transparent 45%),
-      #0a0f1e
+      radial-gradient(ellipse at 15% 15%, rgba(var(--brand-rgb), 0.16) 0%, transparent 55%),
+      radial-gradient(ellipse at 85% 90%, rgba(var(--brand-rgb), 0.12) 0%, transparent 60%),
+      #EEF3FB
     `.replace(/\s+/g,' '),
   },
-  card:  { background:'rgba(255,255,255,0.95)', padding:'40px', borderRadius:'16px', boxShadow:'0 8px 40px rgba(0,0,0,0.4)', width:'100%', maxWidth:'400px', backdropFilter:'blur(8px)' },
+  decorCircleOuter: { position:'absolute', insetInlineStart:'-120px', top:'-120px', width:'420px', height:'420px', borderRadius:'50%', border:'1px solid rgba(var(--brand-rgb), 0.18)' },
+  decorCircleInner: { position:'absolute', insetInlineStart:'-60px', top:'60px', width:'260px', height:'260px', borderRadius:'50%', background:'rgba(var(--brand-rgb), 0.08)' },
+  building: { position:'absolute', insetInlineEnd:'0', bottom:'0', lineHeight:0, pointerEvents:'none' },
+  wave:     { position:'absolute', insetInlineStart:0, bottom:0, width:'100%', height:'110px' },
+  card:  { position:'relative', zIndex:1, background:'rgba(255,255,255,0.95)', padding:'40px', borderRadius:'16px', boxShadow:'0 8px 40px rgba(11,31,58,0.18)', width:'100%', maxWidth:'400px', backdropFilter:'blur(8px)' },
   logoWrap: { textAlign:'center', marginBottom:'16px' },
   logo:     { height:'56px', objectFit:'contain' },
   title:    { margin:'10px 0 0', fontSize:'22px', fontWeight:700, color:'var(--heading)' },
-  sub:   { textAlign:'center', color:'#888', marginBottom:'28px', fontSize:'14px' },
+  sub:   { textAlign:'center', color:'var(--text-muted)', marginBottom:'28px', fontSize:'14px' },
   field: { marginBottom:'16px' },
-  label: { display:'block', marginBottom:'6px', fontSize:'13px', fontWeight:600, color:'#333' },
-  input: { width:'100%', padding:'10px 12px', border:'1px solid #ddd', borderRadius:'8px', fontSize:'14px', boxSizing:'border-box' },
-  err:   { color:'#e53935', fontSize:'12px', marginTop:'4px', display:'block' },
-  btn:   { width:'100%', padding:'12px', background:'var(--brand)', color:'var(--on-brand)', border:'none', borderRadius:'8px', fontSize:'15px', fontWeight:600, cursor:'pointer', marginTop:'4px' },
+  label: { display:'block', marginBottom:'6px', fontSize:'13px', fontWeight:600, color:'var(--text-body)' },
+  input: { width:'100%', padding:'10px 12px', border:'1px solid var(--border)', borderRadius:'8px', fontSize:'14px', boxSizing:'border-box' },
+  err:   { color:'var(--tone-danger-fg)', fontSize:'12px', marginTop:'4px', display:'block' },
+  btn:   { width:'100%', padding:'12px', background:'var(--chrome-bg)', color:'var(--on-brand)', border:'none', borderRadius:'8px', fontSize:'15px', fontWeight:600, cursor:'pointer', marginTop:'4px' },
   mfaHeading: { margin:'0 0 6px', fontSize:'18px', fontWeight:700, color:'var(--heading)', textAlign:'center' },
-  mfaSub: { margin:'0 0 16px', fontSize:'13px', color:'#888', textAlign:'center', minHeight:'16px' },
+  mfaSub: { margin:'0 0 16px', fontSize:'13px', color:'var(--text-muted)', textAlign:'center', minHeight:'16px' },
   linkBtn: { display:'block', width:'100%', background:'none', border:'none', color:'var(--brand)', fontSize:'13px', cursor:'pointer', marginTop:'10px', padding:0 },
 };

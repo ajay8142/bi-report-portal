@@ -1,0 +1,102 @@
+/* Primary page navigation (see Sidebar.jsx for why this is split from the
+   navbar). Pinned to the viewport so it stays visible while the page content
+   scrolls past it. Solid dark navy in both light and dark theme, like the
+   navbar (--chrome-* tokens in theme.css) — it doesn't flip with the toggle. */
+
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  flex-shrink: 0;
+  width: 220px;
+  display: flex;
+  flex-direction: column;
+  background: var(--chrome-bg);
+  border-inline-end: 1px solid var(--chrome-border);
+  overflow-x: hidden;
+  transition: width 0.18s ease;
+}
+
+.sidebar--collapsed {
+  width: 64px;
+}
+
+.sidebar-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 100%;
+  height: 56px; /* lines up with the navbar's own height */
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--chrome-border);
+  color: var(--chrome-text-muted);
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.sidebar-toggle:hover {
+  background: var(--chrome-hover-bg);
+  color: var(--chrome-active-text);
+}
+
+.sidebar-toggle:focus-visible {
+  outline: 2px solid var(--chrome-accent);
+  outline-offset: -2px;
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 8px;
+}
+
+/* Settings / Help: pushed to the bottom past a divider, so they never compete
+   with the primary list above as it grows. */
+.sidebar-nav--secondary {
+  margin-top: auto;
+  border-top: 1px solid var(--chrome-border);
+}
+
+.sidebar-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: var(--chrome-text);
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.sidebar--collapsed .sidebar-link {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.sidebar-link:hover {
+  background: var(--chrome-hover-bg);
+  color: var(--chrome-active-text);
+}
+
+.sidebar-link:focus-visible {
+  outline: 2px solid var(--chrome-accent);
+  outline-offset: -2px;
+}
+
+.sidebar-link.active {
+  background: var(--chrome-active-bg);
+  color: var(--chrome-active-text);
+  font-weight: 600;
+}
+
+.sidebar-link-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

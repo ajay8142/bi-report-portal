@@ -48,7 +48,7 @@ function RestrictionItem({ dim }) {
           ? <StatusChip tone="neutral">{t('restrictions_unrestricted')}</StatusChip>
           : dim.values.length === 0
             ? <StatusChip tone="danger">{t('restrictions_none_allowed')}</StatusChip>
-            : <StatusChip tone="info">{t('restrictions_allowed_count', { count: dim.values.length })}</StatusChip>}
+            : <StatusChip tone="neutral">{t('restrictions_allowed_count', { count: dim.values.length })}</StatusChip>}
       </button>
       {open && (
         <div className="reveal" style={s.itemBody}>

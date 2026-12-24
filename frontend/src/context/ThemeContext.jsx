@@ -18,30 +18,43 @@ function readStoredTheme() {
   }
 }
 
+// Reads a colour straight out of theme.css's custom properties, so this file
+// never keeps its own copy of a hex that could drift out of sync with it.
+function cssVar(name, fallback) {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+}
+
 // GenerateReport's parameter form is built with MUI, which brings its own
-// palette. Both modes use the same brand blue as theme.css (--brand / --link), and
-// dark is tied to the same surface colours so those fields and their popups match
-// the page.
-const muiThemes = {
-  light: createTheme({ palette: { mode: 'light', primary: { main: '#0070B8' } } }),
-  dark: createTheme({
-    palette: {
-      mode: 'dark',
-      primary: { main: '#5BB4EE' },
-      background: { default: '#0B1623', paper: '#13263B' },
-      text: { primary: '#E2E8F0', secondary: '#A0AEC0' },
-      divider: '#2D4560',
-    },
-  }),
-};
+// palette. Reading --brand/--surface/... live from theme.css (instead of a
+// second hardcoded copy here) means those fields and their popups always
+// match the rest of the page, in both themes — and re-skinning the portal
+// for another bank only ever means editing theme.css.
+function buildMuiTheme(mode) {
+  return createTheme({
+    palette: mode === 'dark'
+      ? {
+          mode,
+          primary: { main: cssVar('--brand', '#2563EB') },
+          background: { default: cssVar('--page-bg', '#0B1623'), paper: cssVar('--surface', '#13263B') },
+          text: { primary: cssVar('--text-body', '#E2E8F0'), secondary: cssVar('--text-3', '#A0AEC0') },
+          divider: cssVar('--border', '#2D4560'),
+        }
+      : { mode, primary: { main: cssVar('--brand', '#1E40AF') } },
+  });
+}
 
 const ThemeContext = createContext(null);
 
 export function ThemeProvider({ children }) {
   const [theme, setThemeState] = useState(readStoredTheme);
+  const [muiTheme, setMuiTheme] = useState(() => buildMuiTheme(readStoredTheme()));
 
+  // Set the attribute first, then build the MUI theme from it in the same
+  // effect — so it always reads the variables for the theme it's switching
+  // to, never the ones it's switching away from.
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    setMuiTheme(buildMuiTheme(theme));
   }, [theme]);
 
   // Another tab changed it — follow along.
@@ -63,7 +76,7 @@ export function ThemeProvider({ children }) {
 
   return (
     <ThemeContext.Provider value={value}>
-      <MuiThemeProvider theme={muiThemes[theme]}>{children}</MuiThemeProvider>
+      <MuiThemeProvider theme={muiTheme}>{children}</MuiThemeProvider>
     </ThemeContext.Provider>
   );
 }

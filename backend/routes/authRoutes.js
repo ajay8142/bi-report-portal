@@ -10,6 +10,8 @@ module.exports = (limiters = {}) => {
   router.post('/refresh', validate(schemas.refresh), ctrl.refresh);
   router.post('/logout', validate(schemas.logout), ctrl.logout);
   router.get('/profile', auth, ctrl.getProfile);
+  router.put('/profile', auth, validate(schemas.updateProfile), ctrl.updateProfile);
+  router.put('/language', auth, validate(schemas.updateLanguage), ctrl.updateLanguage);
   router.put('/change-password', auth, validate(schemas.changePassword), ctrl.changePassword);
   return router;
 };

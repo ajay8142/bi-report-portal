@@ -312,12 +312,12 @@ export default function Clients() {
                             <Fact label={t('col_report_language')} value={t(`lang_name_${(c.REPORT_LANGUAGE || 'en').toLowerCase()}`)} />
                             <Fact label={t('col_restriction_from')} value={RESTRICTION_FROM_LABEL_KEYS[c.RESTRICTION_FROM] ? t(RESTRICTION_FROM_LABEL_KEYS[c.RESTRICTION_FROM]) : c.RESTRICTION_FROM} />
                             <Fact label={t('col_status')}>
-                              <StatusChip tone={c.IS_ACTIVE ? 'success' : 'danger'} dot>
+                              <StatusChip tone={c.IS_ACTIVE ? 'neutral' : 'danger'} dot>
                                 {c.IS_ACTIVE ? t('badge_active') : t('badge_inactive')}
                               </StatusChip>
                             </Fact>
                             <Fact label={t('debug_label')}>
-                              <StatusChip tone={debugOn ? 'purple' : 'neutral'} icon={debugOn ? 'bug' : undefined}>
+                              <StatusChip tone="neutral" icon={debugOn ? 'bug' : undefined}>
                                 {debugOn ? t('debug_enabled') : t('debug_disabled')}
                               </StatusChip>
                             </Fact>
@@ -383,7 +383,7 @@ const s = {
   field:       { flex:'1', minWidth:'200px' },
   label:       { display:'block', marginBottom:'6px', fontSize:'13px', fontWeight:600, color:'var(--text-body)' },
   input:       { width:'100%', padding:'10px 12px', border:'1px solid var(--border)', borderRadius:'8px', fontSize:'14px', boxSizing:'border-box' },
-  err:         { color:'#e53935', fontSize:'12px', marginTop:'4px', display:'block' },
+  err:         { color:'var(--tone-danger-fg)', fontSize:'12px', marginTop:'4px', display:'block' },
   formActions: { marginTop:'16px', display:'flex', gap:'12px' },
   submitBtn:   { padding:'10px 24px', background:'var(--brand)', color:'var(--on-brand)', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600 },
   cancelBtn:   { padding:'10px 24px', background:'var(--surface-muted)', color:'var(--text-body)', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600 },

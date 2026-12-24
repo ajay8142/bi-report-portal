@@ -12,6 +12,7 @@ router.get('/report-engine',                     ctrl.getReportEngine);
 router.put('/report-engine',                     validate(schemas.setReportEngine),      ctrl.setReportEngine);
 
 router.get('/dashboard',                         ctrl.getDashboard);
+router.get('/dashboard/activity',                ctrl.getDashboardActivity);
 router.get('/modules',                           validate(schemas.getModules),           ctrl.getModules);
 router.get('/modules/reports',                   validate(schemas.getReports),           ctrl.getReports);
 router.get('/clients',                           ctrl.getClients);

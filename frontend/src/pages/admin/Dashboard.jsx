@@ -1,52 +1,71 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import api from '../../api/axiosInstance';
 import toast from 'react-hot-toast';
 import { useReportEngine } from '../../context/ReportEngineContext';
 import { useLanguage } from '../../context/LanguageContext';
 import Icon from '../../components/ui/Icon';
+import ActivityFeed from '../../components/ui/ActivityFeed';
+import WelcomeHero from '../../components/ui/WelcomeHero';
 import { CardSkeleton } from '../../components/ui/Skeleton';
 
 export default function Dashboard() {
   const { engine } = useReportEngine();
   const { t } = useLanguage();
-  const [data, setData]     = useState({ totalClients:0, totalReports:0 });
+  const [data, setData] = useState({ totalClients: 0, totalReports: 0 });
+  const [recent, setRecent] = useState([]);
+  const [recentCount, setRecentCount] = useState(0);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!engine) return;
     Promise.resolve()
       .then(() => setLoading(true))
-      .then(() => api.get('/admin/dashboard'))
-      .then(r => setData(r.data.data))
+      .then(() => Promise.all([api.get('/admin/dashboard'), api.get('/admin/dashboard/activity')]))
+      .then(([dash, act]) => {
+        setData(dash.data.data);
+        setRecent(act.data.data.recent);
+        // Last-7-days report runs — same window the activity feed/trend query
+        // covers (see adminController.getDashboardActivity).
+        setRecentCount(act.data.data.trend.reduce((sum, d) => sum + d.count, 0));
+      })
       .catch(() => toast.error(t('toast_dashboard_failed')))
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run on edition switch
   }, [engine]);
 
-  const cards = [
-    { label: t('card_total_reports'), value: data.totalReports, edge:'var(--brand)',        text:'var(--link)',         tint:'var(--brand-soft)',      icon:'report' },
-    { label: t('card_total_clients'), value: data.totalClients, edge:'var(--brand-purple)', text:'var(--brand-purple)', tint:'var(--tone-purple-bg)', icon:'users'  },
+  const stats = [
+    { key: 'reports',  icon: 'report',  value: data.totalReports, label: t('card_total_reports') },
+    { key: 'clients',  icon: 'users',   value: data.totalClients, label: t('card_total_clients') },
+    { key: 'activity', icon: 'history', value: recentCount,       label: t('dashboard_activity_title') },
   ];
 
   return (
     <div style={s.page}>
-      <h2 style={s.heading}>{t('dashboard_heading')}</h2>
+      <WelcomeHero subtitle={t('dashboard_subtitle')} />
 
-      <div style={s.hero}>
-        <div style={s.heroText}>
-          <h1 style={s.heroTitle}>{t('dashboard_hero_title')}</h1>
-        </div>
-      </div>
+      {loading ? <CardSkeleton count={3} /> : (
+        <div style={s.feed}>
+          <div style={s.statsRow}>
+            {stats.map(st => (
+              <div key={st.key} style={s.statCard}>
+                <div style={s.statIcon}><Icon name={st.icon} size={20} /></div>
+                <div>
+                  <div style={s.statValue}>{st.value}</div>
+                  <div style={s.statLabel}>{st.label}</div>
+                </div>
+              </div>
+            ))}
+          </div>
 
-      {loading ? <CardSkeleton count={cards.length} /> : (
-        <div style={s.grid}>
-          {cards.map(c => (
-            <div key={c.label} className="lift" style={{ ...s.card, borderTop:`4px solid ${c.edge}` }}>
-              <div style={{ ...s.icon, background: c.tint, color: c.text }}><Icon name={c.icon} size={26} /></div>
-              <div style={{ ...s.val, color: c.text }}>{c.value}</div>
-              <div style={s.lbl}>{c.label}</div>
+          {/* Recent Activity widget — full width */}
+          <div style={s.widget}>
+            <div style={s.cardHeadRow}>
+              <h3 style={s.widgetHead}>{t('dashboard_activity_title')}</h3>
+              <Link to="/admin/logs" style={s.viewAll}>{t('dashboard_view_all')}</Link>
             </div>
-          ))}
+            <ActivityFeed items={recent} emptyHint={t('dashboard_activity_empty')} />
+          </div>
         </div>
       )}
     </div>
@@ -54,14 +73,17 @@ export default function Dashboard() {
 }
 
 const s = {
-  page:          { padding:'32px' },
-  heading:       { fontSize:'22px', fontWeight:700, marginBottom:'24px', color:'var(--heading)' },
-  hero:          { background:'linear-gradient(135deg, var(--brand) 0%, var(--nav-bg) 100%)', borderRadius:'14px', padding:'32px', marginBottom:'28px', color:'#fff', boxShadow:'0 4px 18px rgba(0,112,184,0.25)', textAlign:'center' },
-  heroText:      { maxWidth:'760px', margin:'0 auto' },
-  heroTitle:     { fontSize:'26px', fontWeight:800, margin:0, color:'#fff' },
-  grid:    { display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(200px,1fr))', gap:'20px' },
-  card:    { background:'var(--surface)', borderRadius:'10px', padding:'24px', boxShadow:'0 2px 12px rgba(0,0,0,0.08)', textAlign:'center' },
-  icon:    { display:'inline-grid', placeItems:'center', width:'52px', height:'52px', borderRadius:'50%', marginBottom:'6px' },
-  val:     { fontSize:'40px', fontWeight:800, margin:'4px 0' },
-  lbl:     { color:'var(--text-3)', fontSize:'14px', fontWeight:500 },
+  page:           { padding: '32px' },
+
+  feed:           { display: 'flex', flexDirection: 'column', gap: '20px' },
+  statsRow:       { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(200px,1fr))', gap: '16px' },
+  statCard:       { display: 'flex', alignItems: 'center', gap: '14px', background: 'var(--surface)', border: '1px solid var(--border-soft)', borderRadius: '10px', padding: '18px 20px' },
+  statIcon:       { display: 'inline-grid', placeItems: 'center', width: '40px', height: '40px', borderRadius: '8px', background: 'var(--brand-soft)', color: 'var(--link)', flexShrink: 0 },
+  statValue:      { fontSize: '22px', fontWeight: 800, color: 'var(--heading)', lineHeight: 1.1 },
+  statLabel:      { fontSize: '12px', color: 'var(--text-3)' },
+
+  widget:         { background: 'var(--surface)', border: '1px solid var(--border-soft)', borderRadius: '10px', padding: '20px 22px' },
+  widgetHead:     { fontSize: '13px', fontWeight: 600, color: 'var(--text-3)', margin: '0 0 14px' },
+  cardHeadRow:    { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '6px' },
+  viewAll:        { fontSize: '12px', fontWeight: 600, color: 'var(--link)', textDecoration: 'none' },
 };
