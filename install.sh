@@ -97,6 +97,27 @@ else
 fi
 ask JWT_EXPIRES_IN "Token lifetime (e.g. 8h, 30m)" "8h"
 
+# --- MFA secret encryption key ---
+# Unlike JWT_SECRET, this key must NEVER change once any user has enrolled
+# MFA: it encrypts USERS.MFA_SECRET at rest (see backend/services/encryption.js),
+# and a different key makes every already-enrolled user's stored secret
+# permanently undecryptable (they'd have to be reset and re-enroll). So this
+# is generated once and then always kept as-is on a re-run, never rotated the
+# way "n" to JWT_SECRET above rotates that one.
+if [ -z "${MFA_ENCRYPTION_KEY:-}" ]; then
+    if command -v openssl >/dev/null 2>&1; then
+        MFA_ENCRYPTION_KEY="$(openssl rand -hex 32)"
+    elif command -v python3 >/dev/null 2>&1; then
+        MFA_ENCRYPTION_KEY="$(python3 -c 'import secrets; print(secrets.token_hex(32))')"
+    else
+        echo "Neither openssl nor python3 found to generate a secret — please enter one manually (64 hex chars)."
+        ask_secret MFA_ENCRYPTION_KEY "MFA encryption key"
+    fi
+    echo "Generated a new MFA_ENCRYPTION_KEY."
+else
+    echo "Keeping existing MFA_ENCRYPTION_KEY (never rotated automatically — see comment above)."
+fi
+
 # --- Oracle DB (external — this stack doesn't containerize it) ---
 
 echo
@@ -176,6 +197,9 @@ REPORTING_TOOL_PASSWORD=${REPORTING_TOOL_PASSWORD:-}
 
 # CORS — the reverse proxy's public origin
 FRONTEND_URL=${FRONTEND_URL}
+
+# MFA secret encryption key — see comment above: never rotated by this script.
+MFA_ENCRYPTION_KEY=${MFA_ENCRYPTION_KEY}
 EOF
 
 # Restrict who can read this file — it holds JWT_SECRET and Oracle/BIP
