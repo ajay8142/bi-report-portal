@@ -279,12 +279,12 @@ export default function Clients() {
                             <Fact label={t('col_report_language')} value={t(`lang_name_${(c.REPORT_LANGUAGE || 'en').toLowerCase()}`)} />
                             <Fact label={t('col_restriction_from')} value={RESTRICTION_FROM_LABEL_KEYS[c.RESTRICTION_FROM] ? t(RESTRICTION_FROM_LABEL_KEYS[c.RESTRICTION_FROM]) : c.RESTRICTION_FROM} />
                             <Fact label={t('col_status')}>
-                              <StatusChip tone={c.IS_ACTIVE ? 'success' : 'danger'} dot>
+                              <StatusChip tone={c.IS_ACTIVE ? 'neutral' : 'danger'} dot>
                                 {c.IS_ACTIVE ? t('badge_active') : t('badge_inactive')}
                               </StatusChip>
                             </Fact>
                             <Fact label={t('debug_label')}>
-                              <StatusChip tone={debugOn ? 'purple' : 'neutral'} icon={debugOn ? 'bug' : undefined}>
+                              <StatusChip tone="neutral" icon={debugOn ? 'bug' : undefined}>
                                 {debugOn ? t('debug_enabled') : t('debug_disabled')}
                               </StatusChip>
                             </Fact>

@@ -179,7 +179,7 @@ export default function Profile() {
                 </div>
                 <div style={s.infoItem}>
                   <span style={s.infoLabel}>{t('role')}</span>
-                  <span><StatusChip tone="info">{profile.ROLE === 'CLIENT' ? 'USER' : profile.ROLE}</StatusChip></span>
+                  <span><StatusChip tone="neutral">{profile.ROLE === 'CLIENT' ? 'USER' : profile.ROLE}</StatusChip></span>
                 </div>
                 {profile.ROLE === 'CLIENT' && (
                   <div style={s.infoItem}>

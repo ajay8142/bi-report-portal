@@ -21,21 +21,19 @@ export default function StatusChip({ tone = 'neutral', icon, dot = false, childr
 }
 
 // What a row in Report Logs / Report History did. GENERATE / PRINT are normal
-// runs; a run that failed while Debug was on is logged as GENERATE_FAILED /
-// PRINT_FAILED so its trace can still be opened.
+// runs, told apart by their icon rather than a colour — only a run that
+// failed while Debug was on (logged as GENERATE_FAILED / PRINT_FAILED, so its
+// trace can still be opened) is worth flagging in red.
 export function ActionChip({ action }) {
   const { t } = useLanguage();
   if (action === 'GENERATE_FAILED') return <StatusChip tone="danger" icon="warning">{t('action_generate_failed')}</StatusChip>;
   if (action === 'PRINT_FAILED')    return <StatusChip tone="danger" icon="warning">{t('action_print_failed')}</StatusChip>;
-  if (action === 'GENERATE')        return <StatusChip tone="success" icon="view">{t('word_generate')}</StatusChip>;
-  return <StatusChip tone="info" icon="print">{t('word_print')}</StatusChip>;
+  if (action === 'GENERATE')        return <StatusChip tone="neutral" icon="view">{t('word_generate')}</StatusChip>;
+  return <StatusChip tone="neutral" icon="print">{t('word_print')}</StatusChip>;
 }
 
-const FORMAT_TONES = {
-  pdf: 'danger', xlsx: 'success', xls: 'success', csv: 'info', html: 'warning', rtf: 'purple', xml: 'teal',
-};
-
-// The output format of a run (PDF, XLSX, ...), coloured by family.
+// The output format of a run (PDF, XLSX, ...). Same neutral chip for every
+// format — the format isn't a status, so it doesn't need its own colour.
 export function FormatChip({ format }) {
-  return <StatusChip tone={FORMAT_TONES[(format || '').toLowerCase()] || 'neutral'}>{(format || '—').toUpperCase()}</StatusChip>;
+  return <StatusChip tone="neutral">{(format || '—').toUpperCase()}</StatusChip>;
 }
