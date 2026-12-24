@@ -1,7 +1,8 @@
 // backend/controllers/authController.js
 const bcrypt = require('bcryptjs');
-const jwt    = require('jsonwebtoken');
 const db     = require('../config/db');
+const tokenService = require('../services/tokenService');
+const restrictionValues = require('../services/restrictionValues');
 
 exports.login = async (req, res) => {
   const { user_name, password } = req.body;
@@ -11,7 +12,8 @@ exports.login = async (req, res) => {
   // USER_NAME is stored upper-cased (see adminController.createClient) — match that here too.
   const userName = user_name.trim().toUpperCase();
   const result = await db.execute(
-    `SELECT USER_ID, NAME, EMAIL, PASSWORD_HASH, ROLE, IS_ACTIVE, REPORT_LANGUAGE FROM USERS WHERE USER_NAME = :userName`,
+    `SELECT USER_ID, NAME, EMAIL, PASSWORD_HASH, ROLE, IS_ACTIVE, REPORT_LANGUAGE, MFA_REQUIRED, MFA_ENABLED
+     FROM USERS WHERE USER_NAME = :userName`,
     { userName }
   );
   const user = result.rows[0];
@@ -32,15 +34,66 @@ exports.login = async (req, res) => {
   // language and the default report generation locale (see clientController.runReport).
   const language = (user.REPORT_LANGUAGE || 'EN').toLowerCase();
 
-  const token = jwt.sign(
-    { userId: user.USER_ID, email: user.EMAIL, role: user.ROLE, name: user.NAME, language },
-    process.env.JWT_SECRET,
-    { expiresIn: process.env.JWT_EXPIRES_IN || '8h' }
-  );
+  // Password is correct — but MFA may still gate the actual session. Neither
+  // branch below issues an access or refresh token.
+  if (user.MFA_ENABLED) {
+    return res.json({ success: true, mfa_required: true, token: tokenService.signMfaPendingToken(user) });
+  }
+  if (user.MFA_REQUIRED) {
+    return res.json({ success: true, mfa_setup_required: true, token: tokenService.signMfaSetupToken({ ...user, language }) });
+  }
+
+  const token = tokenService.signAccessToken({ ...user, language });
+  const refreshToken = await tokenService.issueRefreshToken(user.USER_ID);
+  // Best-effort: prime the Account Class restriction cache for this session so
+  // report runs don't each re-call the FCUBS package (see restrictionValues.js).
+  if (user.ROLE === 'CLIENT') {
+    restrictionValues.primeAccountClassCache(userName).catch(() => {});
+  }
   res.json({
-    success: true, token,
+    success: true, token, refreshToken,
     user: { id: user.USER_ID, name: user.NAME, email: user.EMAIL, role: user.ROLE, language },
   });
+};
+
+// POST /auth/refresh — rotates the refresh token (old one is revoked, a new
+// one issued) and mints a fresh access token. Refused if the account now
+// requires MFA setup that was never completed, so that user has to log in
+// again and go through /mfa/setup — a stale refresh token can't skip it.
+exports.refresh = async (req, res) => {
+  const { refreshToken } = req.body;
+  if (!refreshToken) return res.status(400).json({ success: false, message: 'refreshToken is required' });
+
+  const rotated = await tokenService.rotateRefreshToken(refreshToken);
+  if (!rotated) return res.status(401).json({ success: false, code: 'INVALID_REFRESH_TOKEN', message: 'Invalid or expired refresh token' });
+
+  const result = await db.execute(
+    `SELECT USER_ID, NAME, EMAIL, ROLE, IS_ACTIVE, REPORT_LANGUAGE, MFA_REQUIRED, MFA_ENABLED FROM USERS WHERE USER_ID = :id`,
+    { id: rotated.userId }
+  );
+  const user = result.rows[0];
+  if (!user || !user.IS_ACTIVE) {
+    await tokenService.revokeRefreshToken(rotated.rawToken);
+    return res.status(403).json({ success: false, message: 'Account is disabled' });
+  }
+  if (user.MFA_REQUIRED && !user.MFA_ENABLED) {
+    await tokenService.revokeRefreshToken(rotated.rawToken);
+    return res.status(403).json({ success: false, code: 'MFA_SETUP_REQUIRED', message: 'MFA setup is required — please log in again' });
+  }
+
+  const language = (user.REPORT_LANGUAGE || 'EN').toLowerCase();
+  const token = tokenService.signAccessToken({ ...user, language });
+  res.json({
+    success: true, token, refreshToken: rotated.rawToken,
+    user: { id: user.USER_ID, name: user.NAME, email: user.EMAIL, role: user.ROLE, language },
+  });
+};
+
+// POST /auth/logout — revokes the presented refresh token so it can't be used again.
+exports.logout = async (req, res) => {
+  const { refreshToken } = req.body;
+  if (refreshToken) await tokenService.revokeRefreshToken(refreshToken);
+  res.json({ success: true, message: 'Logged out' });
 };
 
 // Profile of whoever is logged in — shared by the admin and the user profile
@@ -48,7 +101,7 @@ exports.login = async (req, res) => {
 // would get a 403 there). Same shape as clientController.getProfile.
 exports.getProfile = async (req, res) => {
   const result = await db.execute(
-    `SELECT USER_ID, USER_NAME, NAME, EMAIL, ROLE, CREATED_AT, REPORT_LANGUAGE, RESTRICTION_FROM FROM USERS WHERE USER_ID = :id`,
+    `SELECT USER_ID, USER_NAME, NAME, EMAIL, ROLE, CREATED_AT, REPORT_LANGUAGE, RESTRICTION_FROM, MFA_REQUIRED, MFA_ENABLED FROM USERS WHERE USER_ID = :id`,
     { id: req.user.userId }
   );
   if (!result.rows.length)

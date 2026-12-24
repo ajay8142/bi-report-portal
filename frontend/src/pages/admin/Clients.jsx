@@ -117,6 +117,35 @@ export default function Clients() {
     } catch { toast.error(t('toast_update_failed')); }
   };
 
+  const handleToggleMfaRequired = async (client) => {
+    const required = client.MFA_REQUIRED !== 1;
+    try {
+      await api.put(`/admin/users/${client.USER_ID}/mfa-required`, { required });
+      toast.success(t('toast_mfa_required_updated'));
+      fetchClients();
+    } catch { toast.error(t('toast_mfa_required_update_failed')); }
+  };
+
+  const handleResetMfa = async (client) => {
+    if (!window.confirm(t('mfa_reset_confirm'))) return;
+    try {
+      await api.post(`/admin/users/${client.USER_ID}/mfa-reset`);
+      toast.success(t('toast_mfa_reset'));
+      fetchClients();
+    } catch { toast.error(t('toast_mfa_reset_failed')); }
+  };
+
+  const handleRequireMfaForAll = async (scope) => {
+    if (!window.confirm(t('mfa_require_all_confirm'))) return;
+    try {
+      await api.post(`/admin/mfa/require-${scope}`, {});
+      toast.success(t('toast_mfa_require_all_done'));
+      fetchClients();
+    } catch (err) {
+      toast.error(err.response?.data?.message || t('toast_mfa_require_all_failed'));
+    }
+  };
+
   const onChangePwd = async (data) => {
     if (data.newPassword !== data.confirmPassword)
       return toast.error(t('toast_passwords_mismatch'));
@@ -131,9 +160,13 @@ export default function Clients() {
     <div style={s.page}>
       <div style={s.header}>
         <h2 style={s.heading}>{t('heading_user_management')}</h2>
-        <button style={s.addBtn} onClick={openAddForm}>
-          <Icon name="add" /> {t('add_user')}
-        </button>
+        <div style={{ display: 'flex', gap: '10px' }}>
+          <button style={s.actionBtn} onClick={() => handleRequireMfaForAll('all-admins')}>{t('mfa_require_all_admins')}</button>
+          <button style={s.actionBtn} onClick={() => handleRequireMfaForAll('all-users')}>{t('mfa_require_all_users')}</button>
+          <button style={s.addBtn} onClick={openAddForm}>
+            <Icon name="add" /> {t('add_user')}
+          </button>
+        </div>
       </div>
 
       {/* Create / Edit Form */}
@@ -288,6 +321,12 @@ export default function Clients() {
                                 {debugOn ? t('debug_enabled') : t('debug_disabled')}
                               </StatusChip>
                             </Fact>
+                            <Fact label={t('col_mfa')}>
+                              <StatusChip tone={c.MFA_ENABLED === 1 ? 'success' : 'neutral'}>
+                                {c.MFA_ENABLED === 1 ? t('mfa_status_enabled') : t('mfa_status_disabled')}
+                              </StatusChip>
+                              {c.MFA_REQUIRED === 1 && <span style={{ marginInlineStart: '8px', fontSize: '12px', color: 'var(--text-muted)' }}>{t('mfa_status_required')}</span>}
+                            </Fact>
                             <Fact label={t('col_created')} value={new Date(c.CREATED_AT).toLocaleDateString()} />
                           </div>
                           <div style={s.actions}>
@@ -306,6 +345,14 @@ export default function Clients() {
                             <button style={s.actionBtn} onClick={() => handleToggleDebug(c)}>
                               <Icon name="bug" /> {debugOn ? t('action_debug_disable') : t('action_debug_enable')}
                             </button>
+                            <button style={s.actionBtn} onClick={() => handleToggleMfaRequired(c)}>
+                              {c.MFA_REQUIRED === 1 ? `${t('mfa_required_toggle')}: ${t('word_enabled')}` : `${t('mfa_required_toggle')}: ${t('word_disabled')}`}
+                            </button>
+                            {c.MFA_ENABLED === 1 && (
+                              <button style={s.actionBtn} onClick={() => handleResetMfa(c)}>
+                                {t('mfa_reset_button')}
+                              </button>
+                            )}
                           </div>
                           </DetailSection>
                           <UserRoles userId={c.USER_ID} />

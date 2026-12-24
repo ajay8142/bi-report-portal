@@ -40,4 +40,9 @@ const reportParamItem = Joi.object({
   defaultValue: Joi.any(),
 }).unknown(true);
 
-module.exports = { idParam, email, passwordComplexity, reportParamItem, reportLanguage };
+// USERS.RESTRICTION_FROM — which system a user's row-level restriction values
+// are sourced from (see adminController.js createClient/updateClient and
+// config/db.js's CHECK constraint, which this list must keep matching).
+const RESTRICTION_FROM_VALUES = ['Oracle Core Banking', 'Profinch Report Hub'];
+
+module.exports = { idParam, email, passwordComplexity, reportParamItem, reportLanguage, RESTRICTION_FROM_VALUES };

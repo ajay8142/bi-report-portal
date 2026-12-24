@@ -8,6 +8,7 @@ import toast from 'react-hot-toast';
 import Icon from '../../components/ui/Icon';
 import StatusChip from '../../components/ui/StatusChip';
 import { PanelSkeleton, Skeleton } from '../../components/ui/Skeleton';
+import MfaEnrollment from '../../components/MfaEnrollment';
 
 // Shared by the admin (/admin/profile) and user (/client/profile) layouts.
 // The light/dark Appearance setting lives in the navbar's user menu (Topbar.jsx);
@@ -35,6 +36,19 @@ export default function Profile() {
   const [savingLang, setSavingLang] = useState(false);
 
   const { register, handleSubmit, reset, formState: { errors } } = useForm();
+
+  // MFA section state: 'enable' | 'change-device' | 'disable' | null.
+  const [mfaAction, setMfaAction] = useState(null);
+  const [deviceStep, setDeviceStep] = useState('start'); // start -> scan -> backup-codes
+  const [devicePassword, setDevicePassword] = useState('');
+  const [deviceCurrentCode, setDeviceCurrentCode] = useState('');
+  const [deviceQr, setDeviceQr] = useState('');
+  const [deviceManualKey, setDeviceManualKey] = useState('');
+  const [deviceNewCode, setDeviceNewCode] = useState('');
+  const [deviceBackupCodes, setDeviceBackupCodes] = useState([]);
+  const [disablePassword, setDisablePassword] = useState('');
+  const [disableCode, setDisableCode] = useState('');
+  const [mfaBusy, setMfaBusy] = useState(false);
 
   useEffect(() => {
     api.get('/auth/profile')
@@ -97,6 +111,65 @@ export default function Profile() {
       reset();
     } catch (err) {
       toast.error(err.response?.data?.message || t('toast_password_update_failed'));
+    }
+  };
+
+  const closeMfaAction = () => {
+    setMfaAction(null);
+    setDeviceStep('start');
+    setDevicePassword(''); setDeviceCurrentCode(''); setDeviceQr(''); setDeviceManualKey('');
+    setDeviceNewCode(''); setDeviceBackupCodes([]);
+    setDisablePassword(''); setDisableCode('');
+  };
+
+  const onMfaEnabled = () => {
+    setProfile((p) => ({ ...p, MFA_ENABLED: 1 }));
+    toast.success(t('toast_mfa_enabled'));
+    closeMfaAction();
+  };
+
+  const startDeviceChange = async (e) => {
+    e.preventDefault();
+    setMfaBusy(true);
+    try {
+      const res = await api.post('/mfa/change-device/start', { password: devicePassword, code: deviceCurrentCode });
+      setDeviceQr(res.data.data.qrCode);
+      setDeviceManualKey(res.data.data.manualKey);
+      setDeviceStep('scan');
+    } catch (err) {
+      toast.error(err.response?.data?.message || t('toast_mfa_device_change_failed'));
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const confirmDeviceChange = async (e) => {
+    e.preventDefault();
+    setMfaBusy(true);
+    try {
+      const res = await api.post('/mfa/change-device/confirm', { code: deviceNewCode });
+      setDeviceBackupCodes(res.data.data.backupCodes);
+      setDeviceStep('backup-codes');
+      toast.success(t('toast_mfa_device_changed'));
+    } catch (err) {
+      toast.error(err.response?.data?.message || t('toast_mfa_device_change_failed'));
+    } finally {
+      setMfaBusy(false);
+    }
+  };
+
+  const onDisableMfa = async (e) => {
+    e.preventDefault();
+    setMfaBusy(true);
+    try {
+      await api.post('/mfa/disable', { password: disablePassword, code: disableCode });
+      setProfile((p) => ({ ...p, MFA_ENABLED: 0 }));
+      toast.success(t('toast_mfa_disabled'));
+      closeMfaAction();
+    } catch (err) {
+      toast.error(err.response?.data?.message || t('toast_mfa_disable_failed'));
+    } finally {
+      setMfaBusy(false);
     }
   };
 
@@ -242,6 +315,100 @@ export default function Profile() {
           )}
         </div>
       </div>
+
+      <div style={s.formCard}>
+        <h3 style={s.formTitle}>{t('mfa_section_title')}</h3>
+        <div style={s.mfaStatusRow}>
+          <StatusChip tone={profile.MFA_ENABLED ? 'success' : 'neutral'}>
+            {profile.MFA_ENABLED ? t('mfa_status_enabled') : t('mfa_status_disabled')}
+          </StatusChip>
+          {!!profile.MFA_REQUIRED && <span style={s.mfaRequiredNote}>{t('mfa_status_required')}</span>}
+        </div>
+
+        {!mfaAction && (
+          <div style={s.actions}>
+            {!profile.MFA_ENABLED && <button style={s.pwdBtn} onClick={() => setMfaAction('enable')}>{t('mfa_enable_button')}</button>}
+            {!!profile.MFA_ENABLED && <button style={s.pwdBtn} onClick={() => setMfaAction('change-device')}>{t('mfa_change_device_button')}</button>}
+            {!!profile.MFA_ENABLED && !profile.MFA_REQUIRED && (
+              <button style={s.logoutBtn} onClick={() => setMfaAction('disable')}>{t('mfa_disable_button')}</button>
+            )}
+            {!!profile.MFA_ENABLED && !!profile.MFA_REQUIRED && <span style={s.infoLabel}>{t('mfa_disable_blocked')}</span>}
+          </div>
+        )}
+
+        {mfaAction === 'enable' && (
+          <div className="reveal" style={{ marginTop: '20px' }}>
+            <MfaEnrollment onComplete={onMfaEnabled} onCancel={closeMfaAction} />
+          </div>
+        )}
+
+        {mfaAction === 'change-device' && (
+          <div className="reveal" style={{ marginTop: '20px' }}>
+            {deviceStep === 'start' && (
+              <form onSubmit={startDeviceChange}>
+                <div style={s.formRow}>
+                  <div style={s.field}>
+                    <label style={s.label}>{t('mfa_current_password_label')}</label>
+                    <input style={s.input} type="password" value={devicePassword} onChange={(e) => setDevicePassword(e.target.value)} required />
+                  </div>
+                  <div style={s.field}>
+                    <label style={s.label}>{t('mfa_current_code_label')}</label>
+                    <input style={s.input} type="text" value={deviceCurrentCode} onChange={(e) => setDeviceCurrentCode(e.target.value)} required />
+                  </div>
+                </div>
+                <div style={s.actions}>
+                  <button type="button" style={s.pwdBtn} onClick={closeMfaAction}>{t('mfa_cancel_button')}</button>
+                  <button type="submit" style={s.submitBtn} disabled={mfaBusy}>{t('mfa_confirm_button')}</button>
+                </div>
+              </form>
+            )}
+            {deviceStep === 'scan' && (
+              <form onSubmit={confirmDeviceChange}>
+                <p style={s.infoLabel}>{t('mfa_setup_scan_sub')}</p>
+                {deviceQr && <img src={deviceQr} alt="MFA QR code" style={s.qr} />}
+                <p style={s.infoLabel}>{t('mfa_setup_manual_key_label')}</p>
+                <code style={s.manualKey}>{deviceManualKey}</code>
+                <div style={s.field}>
+                  <label style={s.label}>{t('mfa_setup_enter_code_label')}</label>
+                  <input style={s.input} type="text" value={deviceNewCode} onChange={(e) => setDeviceNewCode(e.target.value)} required />
+                </div>
+                <div style={s.actions}>
+                  <button type="button" style={s.pwdBtn} onClick={closeMfaAction}>{t('mfa_cancel_button')}</button>
+                  <button type="submit" style={s.submitBtn} disabled={mfaBusy}>{t('mfa_confirm_button')}</button>
+                </div>
+              </form>
+            )}
+            {deviceStep === 'backup-codes' && (
+              <div>
+                <p style={s.infoLabel}>{t('mfa_backup_codes_sub')}</p>
+                <div style={s.codesBox}>
+                  {deviceBackupCodes.map((c) => <div key={c} style={s.codeItem}>{c}</div>)}
+                </div>
+                <button type="button" style={s.submitBtn} onClick={closeMfaAction}>{t('close')}</button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {mfaAction === 'disable' && (
+          <form className="reveal" style={{ marginTop: '20px' }} onSubmit={onDisableMfa}>
+            <div style={s.formRow}>
+              <div style={s.field}>
+                <label style={s.label}>{t('mfa_current_password_label')}</label>
+                <input style={s.input} type="password" value={disablePassword} onChange={(e) => setDisablePassword(e.target.value)} required />
+              </div>
+              <div style={s.field}>
+                <label style={s.label}>{t('mfa_current_code_label')}</label>
+                <input style={s.input} type="text" value={disableCode} onChange={(e) => setDisableCode(e.target.value)} required />
+              </div>
+            </div>
+            <div style={s.actions}>
+              <button type="button" style={s.pwdBtn} onClick={closeMfaAction}>{t('mfa_cancel_button')}</button>
+              <button type="submit" style={s.logoutBtn} disabled={mfaBusy}>{t('mfa_disable_button')}</button>
+            </div>
+          </form>
+        )}
+      </div>
     </div>
   );
 }
@@ -281,4 +448,16 @@ const s = {
   input:     { width:'100%', padding:'10px 12px', border:'1px solid var(--border)', borderRadius:'8px', fontSize:'14px', boxSizing:'border-box' },
   err:       { color:'var(--tone-danger-fg)', fontSize:'12px', marginTop:'4px', display:'block' },
   submitBtn: { padding:'10px 24px', background:'var(--brand)', color:'var(--on-brand)', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600 },
+  // The MFA section sits below the tabbed card as its own panel, matching
+  // loadingCard's surface/radius/shadow rather than living inside a tab.
+  formCard:  { background:'var(--surface)', borderRadius:'12px', padding:'28px', marginTop:'24px', boxShadow:'0 2px 12px rgba(0,0,0,0.08)' },
+  actions:   { display:'flex', gap:'10px', flexWrap:'wrap' },
+  pwdBtn:    { padding:'10px 20px', background:'var(--surface-muted)', color:'var(--text-body)', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600, fontSize:'13px' },
+  logoutBtn: { padding:'10px 20px', background:'var(--tone-danger-bg)', color:'var(--tone-danger-fg)', border:'none', borderRadius:'8px', cursor:'pointer', fontWeight:600, fontSize:'13px' },
+  mfaStatusRow: { display:'flex', alignItems:'center', gap:'12px', marginBottom:'16px' },
+  mfaRequiredNote: { fontSize:'13px', color:'var(--text-muted)' },
+  qr: { display:'block', width:'160px', height:'160px', margin:'8px 0' },
+  manualKey: { display:'block', padding:'8px', background:'var(--bg)', borderRadius:'6px', letterSpacing:'1px', wordBreak:'break-all', marginBottom:'12px' },
+  codesBox: { display:'grid', gridTemplateColumns:'1fr 1fr', gap:'6px', background:'var(--bg)', borderRadius:'8px', padding:'12px', marginBottom:'12px' },
+  codeItem: { fontFamily:'monospace', fontSize:'13px', textAlign:'center' },
 };

@@ -32,12 +32,24 @@ deploy_production:
     # The password defaults to the current Admin password; add a masked CI/CD
     # variable REPORTING_TOOL_ADMIN_PASSWORD to override it without a code change
     # (recommended, so the password doesn't have to live in this file).
+    #
+    # MFA_ENCRYPTION_KEY encrypts USERS.MFA_SECRET at rest (see
+    # backend/services/encryption.js) and, unlike JWT_SECRET, must NEVER change
+    # once any user has enrolled MFA — a different key makes every already-
+    # enrolled user's stored secret permanently undecryptable. This .env is
+    # rewritten from scratch on every deploy (see `rm -f backend/.env` above),
+    # so it is deliberately NOT auto-generated with a random fallback the way
+    # JWT_SECRET is: add a masked CI/CD variable MFA_ENCRYPTION_KEY once
+    # (generate with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
+    # and never change it. The deploy fails loudly instead of silently handing
+    # out a fresh key on a CI/CD variable that was never set.
     - |
       cat > backend/.env <<EOF
       PORT=5000
       NODE_ENV=production
       JWT_SECRET=${JWT_SECRET:-$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')}
       JWT_EXPIRES_IN=${JWT_EXPIRES_IN}
+      MFA_ENCRYPTION_KEY=${MFA_ENCRYPTION_KEY:?Set the MFA_ENCRYPTION_KEY CI/CD variable once (see comment above) — this deploy refuses to invent one on the fly}
       DB_USER=${DB_USER}
       DB_PASSWORD=${DB_PASSWORD}
       DB_CONNECT_STRING=${DB_CONNECT_STRING}
@@ -76,7 +88,7 @@ diagnose_portal:
   # Read-only — shows from GitLab's web UI (no SSH needed) whether the latest
   # deploy is in place and running: the restriction engine in the deployed
   # files and in the running container, container state, recent backend logs,
-  # and whether JWT_SECRET is set (never prints its value).
+  # and whether JWT_SECRET / MFA_ENCRYPTION_KEY are set (never prints their values).
   script:
     - cd /u01/profinch-report-portal-main
     - |
@@ -89,5 +101,6 @@ diagnose_portal:
       docker inspect -f '{{.State.Status}} restarts={{.RestartCount}} exitcode={{.State.ExitCode}} started={{.State.StartedAt}}' bip-backend || true
       if docker exec bip-backend grep -q "EVERY query block is restricted" /app/services/restrictionEngine.js; then echo "restrictionEngine.js in running container: NEW engine"; else echo "restrictionEngine.js in running container: OLD or missing"; fi
       docker exec bip-backend sh -c 'if [ -n "$JWT_SECRET" ]; then echo "JWT_SECRET in container: set"; else echo "JWT_SECRET in container: MISSING - logins will fail"; fi' || true
+      docker exec bip-backend sh -c 'if [ -n "$MFA_ENCRYPTION_KEY" ]; then echo "MFA_ENCRYPTION_KEY in container: set"; else echo "MFA_ENCRYPTION_KEY in container: MISSING - MFA setup/enable/verify will fail"; fi' || true
     - echo "--- backend logs (last 150 lines) ---"
     - docker compose logs backend --tail 150

@@ -23,6 +23,108 @@ const db = require('../config/db');
 const reportingToolService = require('./reportingToolService');
 const trace = require('./traceService');
 
+// ------------------------------------------------------------------
+// Account Class: PKG_USER_REPORT_RESTRICTION.GET_ALLOWED_ACCOUNT_CLASSES now
+// returns a CLOB of JSON instead of a SQL collection, one entry per role the
+// user holds, each with the branches that role covers and the account
+// classes allowed in them, e.g.:
+//   [{"role_id":"ALLROLES","branches":["000","001"],"account_classes":["CACCA","SAVIN"]}]
+// restrictionEngine.js needs this role/branch/account-class shape (not just a
+// flat list) to build its ((branch IN (...) AND account_class IN (...)) OR ...)
+// condition per role, pairing the account-class column's own table/alias with
+// a branch column found anywhere in the same query (same table if one is
+// there, any other joined table otherwise — see restrictionEngine.js). The
+// package is called only once per login — not once per report run or per
+// parameter-fetch — and the parsed result kept here, in process memory only
+// (never written to the DB), until the user's next login re-primes it (see
+// primeAccountClassCache, called from authController.login /
+// mfaController.verify / mfaController.enable). A cache miss (server
+// restart, or a report run before this user's next login after this cache
+// was added) is not an error: resolveAccountClassCache fetches and caches on
+// demand, so correctness never depends on priming having happened — it's
+// purely an optimization to avoid calling the package on every report run.
+const accountClassCache = new Map(); // USER_NAME (upper) -> { roles, values: Set, cachedAt }
+
+// Finds the Account Class dimension's configured function without hardcoding
+// its name here — keeps this file in sync with restrictionDimensions.seed.json
+// even if the function or dimension is ever renamed.
+async function findAccountClassFunction() {
+  const dims = await reportingToolService.getRestrictionConfig();
+  const dim = dims.find((d) => (d.value_source_config || {}).mode === 'function_json');
+  return dim?.value_source_config?.function || null;
+}
+
+// Calls the package (CLOB return, not a collection — SELECT ... FROM DUAL,
+// not TABLE()) and parses its JSON into { roles, values }. Returns null if
+// the function legitimately returned nothing for this user (same convention
+// as the rest of this file: unresolvable -> skip/unrestricted, not deny-all).
+// A non-null CLOB that fails to parse as the expected shape is a real error —
+// thrown, not swallowed, so a package regression is visible instead of
+// silently leaving every report unrestricted for Account Class.
+async function fetchAccountClassRoles(fn, flexcubeUserId) {
+  const r = await db.execute(`SELECT ${fn}(:userName) AS VAL FROM DUAL`, { userName: flexcubeUserId });
+  const clob = r.rows[0]?.VAL;
+  if (clob == null || !String(clob).trim()) return null;
+
+  let parsed;
+  try {
+    parsed = JSON.parse(clob);
+  } catch (err) {
+    throw new Error(`${fn} returned a CLOB that is not valid JSON: ${err.message}`);
+  }
+  if (!Array.isArray(parsed)) {
+    throw new Error(`${fn} returned JSON that is not an array of role entries`);
+  }
+
+  const roles = [];
+  const values = new Set();
+  for (const entry of parsed) {
+    const roleId = String(entry?.role_id ?? '').trim();
+    const branches = [...new Set((entry?.branches || []).map((b) => String(b).trim()).filter(Boolean))];
+    const accountClasses = [...new Set((entry?.account_classes || []).map((a) => String(a).trim()).filter(Boolean))];
+    roles.push({ roleId, branches, accountClasses });
+    for (const ac of accountClasses) values.add(ac);
+  }
+  return { roles, values };
+}
+
+async function resolveAccountClassCache(fn, flexcubeUserId, { forceRefresh = false } = {}) {
+  const key = String(flexcubeUserId).trim().toUpperCase();
+  if (!forceRefresh) {
+    const hit = accountClassCache.get(key);
+    if (hit) return hit;
+  }
+  const fetched = await fetchAccountClassRoles(fn, flexcubeUserId);
+  if (!fetched) return null; // not cached — see fetchAccountClassRoles's skip convention above
+  const entry = { ...fetched, cachedAt: Date.now() };
+  accountClassCache.set(key, entry);
+  return entry;
+}
+
+// Called once a session actually starts (a normal login, or MFA verify/enable
+// completing one) — NOT on token refresh, which reuses the existing session.
+// Best-effort: a priming failure never blocks login, since resolveRestrictions
+// / getAccountClassAllowedSet fetch live on a cache miss anyway.
+async function primeAccountClassCache(flexcubeUserId) {
+  const fn = await findAccountClassFunction();
+  if (!fn || !flexcubeUserId) return;
+  await resolveAccountClassCache(fn, flexcubeUserId, { forceRefresh: true });
+}
+
+// The flat union of account classes across every role this user holds — for
+// the parameter-LOV filtering case (clientController.applyCoreBankingFilter),
+// where showing every class the user could see in any role/branch is correct
+// since a report parameter's dropdown can't know in advance which branch will
+// be selected. Row-level restriction at run time still enforces the real
+// per-role/branch scoping — see restrictionEngine.js.
+async function getAccountClassAllowedSet(flexcubeUserId) {
+  const fn = await findAccountClassFunction();
+  if (!fn) return new Set();
+  const cached = await resolveAccountClassCache(fn, flexcubeUserId);
+  return cached ? cached.values : new Set();
+}
+// ------------------------------------------------------------------
+
 // `currBranch` is the caller's resolved current branch (USERS.CURRENT_BRANCH,
 // falling back to SMTB_USER.HOME_BRANCH — see clientController.resolveCurrentBranch).
 // Only used by a dimension whose value_source_config sets needs_current_branch —
@@ -30,10 +132,12 @@ const trace = require('./traceService');
 // reverted to a user-id-only signature); every dimension today ignores it.
 // `only`, when given, resolves just these dimension names (case-insensitive) —
 // used by the client's own restrictions display (clientController.getRestrictions)
-// to show/call only Branch Code and Product Code, without also calling the
-// Account Class package function for a page that doesn't display it. Report
-// runs call this with no `only`, resolving (and so restricting) every
-// configured dimension as before.
+// to resolve only the dimensions shown there (Branch Code, Product Code,
+// Account Class), without also resolving dimensions that aren't displayed.
+// Account Class resolution here is cheap even outside `only` runs since it
+// goes through the per-login cache (see accountClassCache above), not a fresh
+// package call. Report runs call this with no `only`, resolving (and so
+// restricting) every configured dimension as before.
 async function resolveRestrictions(flexcubeUserId, currBranch = null, { only } = {}) {
   const startedMs = Date.now(); // trace evidence: when value resolution began / how long it took
   const dimensions = await reportingToolService.getRestrictionConfig();
@@ -69,6 +173,33 @@ async function resolveRestrictions(flexcubeUserId, currBranch = null, { only } =
     }
 
     const values = new Set();
+
+    if (cfg.mode === 'function_json') {
+      const fn = cfg.function;
+      if (!fn) throw new Error(`Dimension '${dim.name}' has mode='function_json' but no function configured.`);
+      const cached = await resolveAccountClassCache(fn, flexcubeUserId);
+      if (!cached) {
+        notes.push({
+          dimension: dim.name,
+          at: new Date(dimStartedMs).toISOString(),
+          durationMs: Date.now() - dimStartedMs,
+          outcome: `Skipped — ${fn} returned no data for this user, so this dimension is unrestricted for them`,
+        });
+        continue;
+      }
+      result[dim.dimension_id] = { mode: 'whitelist', values: cached.values, roles: cached.roles };
+      notes.push({
+        dimension: dim.name,
+        at: new Date(dimStartedMs).toISOString(),
+        durationMs: Date.now() - dimStartedMs,
+        outcome: 'Resolved — the report may only show rows matching one of this user\'s role/branch/account-class combinations',
+        source: `${fn}(user) [cached per login]`,
+        allowedValueCount: cached.values.size,
+        allowedValues: [...cached.values].sort(),
+        roles: cached.roles,
+      });
+      continue;
+    }
 
     if (cfg.mode === 'function') {
       const fn = cfg.function;
@@ -165,4 +296,4 @@ async function resolveRestrictions(flexcubeUserId, currBranch = null, { only } =
   return result;
 }
 
-module.exports = { resolveRestrictions };
+module.exports = { resolveRestrictions, primeAccountClassCache, getAccountClassAllowedSet };

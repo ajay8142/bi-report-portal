@@ -30,4 +30,12 @@ module.exports = {
       language: reportLanguage.required(),
     }),
   },
+
+  refresh: {
+    body: Joi.object({ refreshToken: Joi.string().required() }),
+  },
+
+  logout: {
+    body: Joi.object({ refreshToken: Joi.string().allow('').optional() }),
+  },
 };

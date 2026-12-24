@@ -7,6 +7,8 @@ const oracledb = require('oracledb');
 const db       = require('../config/db');
 const reportEngine = require('../config/reportEngine');
 const maskingEngine = require('../services/maskingEngine');
+const mfaService = require('../services/mfaService');
+const tokenService = require('../services/tokenService');
 const { RETENTION_DAYS, WITHIN_RETENTION } = require('../services/logRetention');
 
 // Forwards every call to whichever engine (bipSoapService / reportingToolService)
@@ -17,7 +19,7 @@ const bip = new Proxy({}, { get: (_, prop) => reportEngine.getService()[prop] })
 // USERS.RESTRICTION_FROM — which system a user's row-level restriction values
 // are sourced from (chosen on the Users form). Independent of REPORT_SERVER
 // (which engine renders the report).
-const RESTRICTION_FROM_VALUES = ['Oracle Core Banking', 'Profinch Report Hub'];
+const { RESTRICTION_FROM_VALUES } = require('../validation/common');
 
 // ── Report Engine (BIP Enterprise / BIP Free) ─────────────────────────────────
 
@@ -164,7 +166,7 @@ exports.getReports = async (req, res) => {
 // one endpoint, so filtering here is enough to scope all three.
 exports.getClients = async (req, res) => {
   const result = await db.execute(
-    `SELECT USER_ID, NAME, USER_NAME, EMAIL, IS_ACTIVE, CREATED_AT, REPORT_SERVER, REPORT_LANGUAGE, DEBUG_ENABLED, RESTRICTION_FROM
+    `SELECT USER_ID, NAME, USER_NAME, EMAIL, IS_ACTIVE, CREATED_AT, REPORT_SERVER, REPORT_LANGUAGE, DEBUG_ENABLED, RESTRICTION_FROM, MFA_REQUIRED, MFA_ENABLED
      FROM USERS WHERE ROLE='CLIENT' AND REPORT_SERVER=:reportServer ORDER BY CREATED_AT DESC`,
     { reportServer: reportEngine.getServerForEngine() }
   );
@@ -200,9 +202,11 @@ exports.createClient = async (req, res) => {
   if (dupUserName.rows.length) return res.status(409).json({ success: false, message: 'Username already exists' });
 
   const hash   = await bcrypt.hash(password, 12);
+  // MFA_REQUIRED defaults to 0 at the column level (so existing rows aren't
+  // affected), but every user the app itself creates must require MFA.
   const result = await db.execute(
-    `INSERT INTO USERS (NAME,USER_NAME,EMAIL,PASSWORD_HASH,ROLE,REPORT_SERVER,REPORT_LANGUAGE,RESTRICTION_FROM)
-     VALUES (:name,:userName,:email,:hash,'CLIENT',:reportServer,:reportLanguage,:restrictionFrom) RETURNING USER_ID INTO :userId`,
+    `INSERT INTO USERS (NAME,USER_NAME,EMAIL,PASSWORD_HASH,ROLE,REPORT_SERVER,REPORT_LANGUAGE,RESTRICTION_FROM,MFA_REQUIRED)
+     VALUES (:name,:userName,:email,:hash,'CLIENT',:reportServer,:reportLanguage,:restrictionFrom,1) RETURNING USER_ID INTO :userId`,
     { name: name.trim(), userName, email: email.toLowerCase().trim(), hash, reportLanguage, restrictionFrom,
       reportServer: reportEngine.getServerForEngine(), userId: { dir: oracledb.BIND_OUT, type: oracledb.NUMBER } }
   );
@@ -581,3 +585,81 @@ exports.deleteProduct = async (req, res) => {
   );
   res.json({ success: true, message: 'Product access removed' });
 };
+
+// ── MFA management ────────────────────────────────────────────────────────────
+// Per-user requirement toggle, reset, and the two "require for all" bulk
+// actions (adminRoutes.js enforces ROLE==='ADMIN' on all of these already).
+
+// PUT /admin/users/:id/mfa-required  { required: boolean }
+exports.setMfaRequired = async (req, res) => {
+  const id = Number(req.params.id);
+  const { required } = req.body;
+  const r = await db.execute(`UPDATE USERS SET MFA_REQUIRED=:required WHERE USER_ID=:id`, { required: required ? 1 : 0, id });
+  if (!r.rowsAffected) return res.status(404).json({ success: false, message: 'User not found' });
+  await mfaService.recordAudit(id, required ? 'MFA_REQUIRED_ENABLED' : 'MFA_REQUIRED_DISABLED', req.user.userId);
+  res.json({ success: true, message: `MFA ${required ? 'required' : 'no longer required'} for this user` });
+};
+
+// POST /admin/users/:id/mfa-reset — clears all MFA data/backup codes and
+// revokes refresh tokens (so a stolen device/session can't keep working),
+// but MFA_REQUIRED is left as-is: the user just has to set MFA up again.
+exports.resetUserMfa = async (req, res) => {
+  const id = Number(req.params.id);
+  const found = await db.execute(`SELECT USER_ID FROM USERS WHERE USER_ID=:id`, { id });
+  if (!found.rows.length) return res.status(404).json({ success: false, message: 'User not found' });
+
+  await db.execute(
+    `UPDATE USERS SET MFA_ENABLED=0, MFA_SECRET=NULL, MFA_PENDING_SECRET=NULL,
+            MFA_LAST_STEP=0, MFA_FAILED_ATTEMPTS=0, MFA_LOCKED_UNTIL=NULL
+     WHERE USER_ID=:id`,
+    { id }
+  );
+  await db.execute(`DELETE FROM USER_MFA_BACKUP_CODES WHERE USER_ID=:id`, { id });
+  await tokenService.revokeAllUserRefreshTokens(id);
+  await mfaService.recordAudit(id, 'MFA_RESET', req.user.userId);
+  res.json({ success: true, message: 'MFA has been reset for this user' });
+};
+
+// Shared by requireMfaForAllAdmins/requireMfaForAllUsers: refuses to turn on a
+// blanket requirement until at least 2 active admins already have MFA
+// enabled themselves — otherwise a bug or mistake here could lock every admin
+// out at once with nobody able to use an admin API to undo it.
+async function assertMfaQuorum(res) {
+  const count = await db.execute(`SELECT COUNT(*) AS N FROM USERS WHERE ROLE='ADMIN' AND IS_ACTIVE=1 AND MFA_ENABLED=1`);
+  if (count.rows[0].N < 2) {
+    res.status(409).json({ success: false, message: 'At least 2 active admins must already have MFA enabled before requiring it for everyone' });
+    return false;
+  }
+  return true;
+}
+
+async function requireMfaForRoles(req, res, roles, auditAction) {
+  if (!(await assertMfaQuorum(res))) return;
+  const excludeIds = Array.isArray(req.body.excludeUserIds) ? req.body.excludeUserIds.map(Number).filter(Number.isFinite) : [];
+  const roleBinds = {};
+  const roleList = roles.map((r, i) => { roleBinds[`role${i}`] = r; return `:role${i}`; }).join(',');
+  const excludeBinds = {};
+  const excludeClause = excludeIds.length
+    ? ` AND USER_ID NOT IN (${excludeIds.map((v, i) => { excludeBinds[`ex${i}`] = v; return `:ex${i}`; }).join(',')})`
+    : '';
+
+  const target = await db.execute(
+    `SELECT USER_ID FROM USERS WHERE ROLE IN (${roleList})${excludeClause}`,
+    { ...roleBinds, ...excludeBinds }
+  );
+  const targetIds = target.rows.map((row) => row.USER_ID);
+  if (targetIds.length) {
+    await db.execute(
+      `UPDATE USERS SET MFA_REQUIRED=1 WHERE ROLE IN (${roleList})${excludeClause}`,
+      { ...roleBinds, ...excludeBinds }
+    );
+    for (const uid of targetIds) await mfaService.recordAudit(uid, auditAction, req.user.userId);
+  }
+  res.json({ success: true, message: `MFA required for ${targetIds.length} user(s)` });
+}
+
+// POST /admin/mfa/require-all-admins  { excludeUserIds?: number[] }
+exports.requireMfaForAllAdmins = (req, res) => requireMfaForRoles(req, res, ['ADMIN'], 'MFA_REQUIRED_ALL_ADMINS');
+
+// POST /admin/mfa/require-all-users  { excludeUserIds?: number[] }
+exports.requireMfaForAllUsers = (req, res) => requireMfaForRoles(req, res, ['ADMIN', 'CLIENT'], 'MFA_REQUIRED_ALL_USERS');

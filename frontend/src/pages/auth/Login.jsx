@@ -9,6 +9,7 @@ import api from '../../api/axiosInstance';
 import toast from 'react-hot-toast';
 import profinchLogo from '../../assets/profinchlogo.png';
 import { OfficeBuildingIllustration } from '../../components/ui/Illustration';
+import MfaEnrollment from '../../components/MfaEnrollment';
 
 // No user is logged in yet on this screen, so there's no assigned language to
 // read — it always renders in the LanguageProvider's default (English).
@@ -24,18 +25,60 @@ export default function Login() {
   const [loading, setLoading] = useState(false);
   const { register, handleSubmit, formState: { errors } } = useForm({ resolver: yupResolver(schema) });
 
+  // Login is a 3-step flow: the password form, then either the MFA code
+  // screen (mfa_required) or the forced MFA setup screen (mfa_setup_required).
+  // The intermediate token (mfa_pending/mfa_setup) lives only in this
+  // component's state — never written to localStorage.
+  const [step, setStep] = useState('login'); // login | mfa_verify | mfa_setup
+  const [pendingToken, setPendingToken] = useState('');
+  const [code, setCode] = useState('');
+  const [useBackupCode, setUseBackupCode] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+
+  const completeLogin = (token, user, refreshToken) => {
+    login(token, user, refreshToken);
+    toast.success(t('toast_welcome_back'));
+    navigate(user.role === 'ADMIN' ? '/admin/dashboard' : '/client/home');
+  };
+
   const onSubmit = async (data) => {
     setLoading(true);
     try {
       const res = await api.post('/auth/login', data);
-      login(res.data.token, res.data.user);
-      toast.success(t('toast_welcome_back'));
-      navigate(res.data.user.role === 'ADMIN' ? '/admin/dashboard' : '/client/home');
+      if (res.data.mfa_required) {
+        setPendingToken(res.data.token);
+        setStep('mfa_verify');
+      } else if (res.data.mfa_setup_required) {
+        setPendingToken(res.data.token);
+        setStep('mfa_setup');
+      } else {
+        completeLogin(res.data.token, res.data.user, res.data.refreshToken);
+      }
     } catch (err) {
       toast.error(err.response?.data?.message || t('toast_login_failed'));
     } finally {
       setLoading(false);
     }
+  };
+
+  const onVerify = async (e) => {
+    e.preventDefault();
+    setVerifying(true);
+    try {
+      const res = await api.post('/mfa/verify', { code }, { headers: { Authorization: `Bearer ${pendingToken}` } });
+      completeLogin(res.data.data.token, res.data.data.user, res.data.data.refreshToken);
+    } catch (err) {
+      toast.error(err.response?.data?.message || t('mfa_invalid_code'));
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const backToLogin = () => {
+    setStep('login');
+    setPendingToken('');
+    setCode('');
+    setUseBackupCode(false);
   };
 
   return (
@@ -55,21 +98,58 @@ export default function Login() {
           <h2 style={s.title}>{t('app_name')}</h2>
         </div>
 
-        <form onSubmit={handleSubmit(onSubmit)}>
-          <div style={s.field}>
-            <label style={s.label}>{t('field_username')}</label>
-            <input style={s.input} type="text" placeholder={t('placeholder_username')} {...register('user_name')} />
-            {errors.user_name && <span style={s.err}>{errors.user_name.message}</span>}
-          </div>
-          <div style={s.field}>
-            <label style={s.label}>{t('field_password')}</label>
-            <input style={s.input} type="password" placeholder="••••••••" {...register('password')} />
-            {errors.password && <span style={s.err}>{errors.password.message}</span>}
-          </div>
-          <button style={{ ...s.btn, opacity: loading ? 0.7 : 1 }} type="submit" disabled={loading}>
-            {loading ? t('signing_in') : t('sign_in')}
-          </button>
-        </form>
+        {step === 'login' && (
+          <form onSubmit={handleSubmit(onSubmit)}>
+            <div style={s.field}>
+              <label style={s.label}>{t('field_username')}</label>
+              <input style={s.input} type="text" placeholder={t('placeholder_username')} {...register('user_name')} />
+              {errors.user_name && <span style={s.err}>{errors.user_name.message}</span>}
+            </div>
+            <div style={s.field}>
+              <label style={s.label}>{t('field_password')}</label>
+              <input style={s.input} type="password" placeholder="••••••••" {...register('password')} />
+              {errors.password && <span style={s.err}>{errors.password.message}</span>}
+            </div>
+            <button style={{ ...s.btn, opacity: loading ? 0.7 : 1 }} type="submit" disabled={loading}>
+              {loading ? t('signing_in') : t('sign_in')}
+            </button>
+          </form>
+        )}
+
+        {step === 'mfa_verify' && (
+          <form onSubmit={onVerify}>
+            <h3 style={s.mfaHeading}>{t('mfa_verify_title')}</h3>
+            <p style={s.mfaSub}>{useBackupCode ? '' : t('mfa_verify_sub')}</p>
+            <div style={s.field}>
+              <input
+                style={s.input}
+                type="text"
+                inputMode={useBackupCode ? 'text' : 'numeric'}
+                placeholder={useBackupCode ? t('mfa_backup_code_placeholder') : t('mfa_code_placeholder')}
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                autoFocus
+                required
+              />
+            </div>
+            <button style={{ ...s.btn, opacity: verifying ? 0.7 : 1 }} type="submit" disabled={verifying}>
+              {verifying ? t('mfa_verifying') : t('mfa_verify_button')}
+            </button>
+            <button type="button" style={s.linkBtn} onClick={() => setUseBackupCode((v) => !v)}>
+              {useBackupCode ? t('mfa_use_authenticator_code') : t('mfa_use_backup_code')}
+            </button>
+            <button type="button" style={s.linkBtn} onClick={backToLogin}>{t('mfa_back_to_login')}</button>
+          </form>
+        )}
+
+        {step === 'mfa_setup' && (
+          <MfaEnrollment
+            bearerToken={pendingToken}
+            onComplete={(sessionTokens) => {
+              if (sessionTokens) completeLogin(sessionTokens.token, sessionTokens.user, sessionTokens.refreshToken);
+            }}
+          />
+        )}
       </div>
     </div>
   );
@@ -103,4 +183,7 @@ const s = {
   input: { width:'100%', padding:'10px 12px', border:'1px solid var(--border)', borderRadius:'8px', fontSize:'14px', boxSizing:'border-box' },
   err:   { color:'var(--tone-danger-fg)', fontSize:'12px', marginTop:'4px', display:'block' },
   btn:   { width:'100%', padding:'12px', background:'var(--chrome-bg)', color:'var(--on-brand)', border:'none', borderRadius:'8px', fontSize:'15px', fontWeight:600, cursor:'pointer', marginTop:'4px' },
+  mfaHeading: { margin:'0 0 6px', fontSize:'18px', fontWeight:700, color:'var(--heading)', textAlign:'center' },
+  mfaSub: { margin:'0 0 16px', fontSize:'13px', color:'var(--text-muted)', textAlign:'center', minHeight:'16px' },
+  linkBtn: { display:'block', width:'100%', background:'none', border:'none', color:'var(--brand)', fontSize:'13px', cursor:'pointer', marginTop:'10px', padding:0 },
 };

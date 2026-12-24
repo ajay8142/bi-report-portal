@@ -58,11 +58,28 @@ const REQUIRED_COLUMNS = [
     ddl: `ALTER TABLE USERS ADD (RESTRICTION_FROM VARCHAR2(30) DEFAULT 'Oracle Core Banking' NOT NULL
             CHECK (RESTRICTION_FROM IN ('Oracle Core Banking', 'Profinch Report Hub')))`,
   },
+  // TOTP-based MFA (see services/mfaService.js). Existing users stay at
+  // MFA_REQUIRED = 0 (this ALTER's default) — adminController.createClient sets
+  // MFA_REQUIRED = 1 explicitly for every new user going forward.
+  { table: 'USERS', column: 'MFA_REQUIRED', ddl: 'ALTER TABLE USERS ADD (MFA_REQUIRED NUMBER(1) DEFAULT 0 NOT NULL CONSTRAINT CK_USERS_MFA_REQUIRED CHECK (MFA_REQUIRED IN (0,1)))' },
+  { table: 'USERS', column: 'MFA_ENABLED', ddl: 'ALTER TABLE USERS ADD (MFA_ENABLED NUMBER(1) DEFAULT 0 NOT NULL CONSTRAINT CK_USERS_MFA_ENABLED CHECK (MFA_ENABLED IN (0,1)))' },
+  { table: 'USERS', column: 'MFA_SECRET', ddl: 'ALTER TABLE USERS ADD (MFA_SECRET VARCHAR2(500))' },
+  { table: 'USERS', column: 'MFA_PENDING_SECRET', ddl: 'ALTER TABLE USERS ADD (MFA_PENDING_SECRET VARCHAR2(500))' },
+  { table: 'USERS', column: 'MFA_LAST_STEP', ddl: 'ALTER TABLE USERS ADD (MFA_LAST_STEP NUMBER DEFAULT 0 NOT NULL)' },
+  { table: 'USERS', column: 'MFA_FAILED_ATTEMPTS', ddl: 'ALTER TABLE USERS ADD (MFA_FAILED_ATTEMPTS NUMBER DEFAULT 0 NOT NULL)' },
+  { table: 'USERS', column: 'MFA_LOCKED_UNTIL', ddl: 'ALTER TABLE USERS ADD (MFA_LOCKED_UNTIL TIMESTAMP(6))' },
 ];
 
 // Tables created on startup when missing (same idea as REQUIRED_COLUMNS).
 //   MASKING_RULES  the shared list of masked columns, one row per column name,
 //                  each with its own mask type (maintained on the admin Masking page)
+//   USER_MFA_BACKUP_CODES / USER_MFA_AUDIT / USER_REFRESH_TOKENS  MFA + refresh-token
+//                  support (see services/mfaService.js, controllers/authController.js).
+//                  Oracle version here may predate 12c, so these use a classic
+//                  sequence + BEFORE INSERT trigger for the PK instead of
+//                  GENERATED ALWAYS AS IDENTITY. `ddl` may be a single statement
+//                  or an array of statements run in order (table, then sequence,
+//                  then trigger) — Oracle only allows one statement per execute().
 const REQUIRED_TABLES = [
   {
     table: 'MASKING_RULES',
@@ -77,6 +94,72 @@ const REQUIRED_TABLES = [
   CREATED_AT  TIMESTAMP     DEFAULT SYSTIMESTAMP,
   UPDATED_AT  TIMESTAMP     DEFAULT SYSTIMESTAMP
 )`,
+  },
+  {
+    table: 'USER_MFA_BACKUP_CODES',
+    ddl: [
+      `CREATE TABLE USER_MFA_BACKUP_CODES (
+  ID         NUMBER        PRIMARY KEY,
+  USER_ID    NUMBER        NOT NULL,
+  CODE_HASH  VARCHAR2(255) NOT NULL,
+  USED_AT    TIMESTAMP(6),
+  CREATED_AT TIMESTAMP(6)  DEFAULT SYSTIMESTAMP NOT NULL,
+  CONSTRAINT FK_MFA_BACKUP_USER FOREIGN KEY (USER_ID)
+    REFERENCES USERS (USER_ID) ON DELETE CASCADE
+)`,
+      `CREATE SEQUENCE USER_MFA_BACKUP_CODES_SEQ START WITH 1 INCREMENT BY 1`,
+      `CREATE OR REPLACE TRIGGER USER_MFA_BACKUP_CODES_BIR
+BEFORE INSERT ON USER_MFA_BACKUP_CODES FOR EACH ROW
+WHEN (NEW.ID IS NULL)
+BEGIN
+  SELECT USER_MFA_BACKUP_CODES_SEQ.NEXTVAL INTO :NEW.ID FROM DUAL;
+END;`,
+      `CREATE INDEX IX_MFA_BACKUP_USER ON USER_MFA_BACKUP_CODES (USER_ID)`,
+    ],
+  },
+  {
+    table: 'USER_MFA_AUDIT',
+    ddl: [
+      `CREATE TABLE USER_MFA_AUDIT (
+  ID         NUMBER        PRIMARY KEY,
+  USER_ID    NUMBER        NOT NULL,
+  ACTION     VARCHAR2(30)  NOT NULL,
+  ACTION_BY  NUMBER        NOT NULL,
+  CREATED_AT TIMESTAMP(6)  DEFAULT SYSTIMESTAMP NOT NULL
+)`,
+      `CREATE SEQUENCE USER_MFA_AUDIT_SEQ START WITH 1 INCREMENT BY 1`,
+      `CREATE OR REPLACE TRIGGER USER_MFA_AUDIT_BIR
+BEFORE INSERT ON USER_MFA_AUDIT FOR EACH ROW
+WHEN (NEW.ID IS NULL)
+BEGIN
+  SELECT USER_MFA_AUDIT_SEQ.NEXTVAL INTO :NEW.ID FROM DUAL;
+END;`,
+      `CREATE INDEX IX_MFA_AUDIT_USER ON USER_MFA_AUDIT (USER_ID)`,
+    ],
+  },
+  {
+    table: 'USER_REFRESH_TOKENS',
+    ddl: [
+      `CREATE TABLE USER_REFRESH_TOKENS (
+  ID         NUMBER        PRIMARY KEY,
+  USER_ID    NUMBER        NOT NULL,
+  TOKEN_HASH VARCHAR2(64)  NOT NULL,
+  EXPIRES_AT TIMESTAMP(6)  NOT NULL,
+  REVOKED_AT TIMESTAMP(6),
+  CREATED_AT TIMESTAMP(6)  DEFAULT SYSTIMESTAMP NOT NULL,
+  CONSTRAINT FK_REFRESH_TOKEN_USER FOREIGN KEY (USER_ID)
+    REFERENCES USERS (USER_ID) ON DELETE CASCADE
+)`,
+      `CREATE SEQUENCE USER_REFRESH_TOKENS_SEQ START WITH 1 INCREMENT BY 1`,
+      `CREATE OR REPLACE TRIGGER USER_REFRESH_TOKENS_BIR
+BEFORE INSERT ON USER_REFRESH_TOKENS FOR EACH ROW
+WHEN (NEW.ID IS NULL)
+BEGIN
+  SELECT USER_REFRESH_TOKENS_SEQ.NEXTVAL INTO :NEW.ID FROM DUAL;
+END;`,
+      `CREATE INDEX IX_REFRESH_TOKEN_USER ON USER_REFRESH_TOKENS (USER_ID)`,
+      `CREATE INDEX IX_REFRESH_TOKEN_HASH ON USER_REFRESH_TOKENS (TOKEN_HASH)`,
+    ],
   },
 ];
 
@@ -97,11 +180,14 @@ async function ensureSchema() {
   for (const { table, ddl } of REQUIRED_TABLES) {
     const found = await execute(`SELECT COUNT(*) AS N FROM USER_TABLES WHERE TABLE_NAME = :tableName`, { tableName: table });
     if (found.rows[0].N > 0) continue;
+    const statements = Array.isArray(ddl) ? ddl : [ddl];
     try {
-      await execute(ddl);
+      for (const stmt of statements) {
+        await execute(stmt);
+      }
       console.log(`🛠  Created table ${table}`);
     } catch (err) {
-      throw new Error(`Table ${table} is missing and could not be created automatically (${err.message}). Run once as the schema owner: ${ddl}`);
+      throw new Error(`Table ${table} is missing and could not be created automatically (${err.message}). Run once as the schema owner: ${statements.join('\n')}`);
     }
   }
 }
