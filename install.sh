@@ -176,6 +176,7 @@ REPORTING_TOOL_PASSWORD=${REPORTING_TOOL_PASSWORD:-}
 
 # CORS — the reverse proxy's public origin
 FRONTEND_URL=${FRONTEND_URL}
+MFA_ENCRYPTION_KEY="b2c53827e8d148e6b90c871da0e92a14c86a8b2a860f56e1566fa77c908a88c6"
 EOF
 
 # Restrict who can read this file — it holds JWT_SECRET and Oracle/BIP
